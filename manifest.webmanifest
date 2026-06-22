@@ -1,0 +1,17 @@
+{
+  "name": "歩行練習サポート｜行橋〜別府100キロウォーク",
+  "short_name": "歩行練習",
+  "description": "行橋〜別府100キロウォークの練習を、距離・歩数の記録と周辺グルメ提案でサポートします。",
+  "lang": "ja",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f5f3ec",
+  "theme_color": "#2f6b4f",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

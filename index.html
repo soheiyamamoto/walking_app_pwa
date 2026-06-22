@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>歩行練習サポート｜行橋〜別府100キロウォーク</title>
+  <meta name="description" content="行橋〜別府100キロウォークの練習を、距離・歩数の記録と周辺グルメ提案でサポート。" />
+  <meta name="theme-color" content="#2f6b4f" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <!-- iOS ホーム画面対応 -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="歩行練習" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+  <link rel="icon" href="icons/icon-192.png" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <header class="app-header">
+    <h1 class="app-title">歩行練習サポート</h1>
+    <button id="helpBtn" class="icon-btn" aria-label="つかいかたを開く" title="つかいかた">？</button>
+  </header>
+
+  <!-- オフライン帯 -->
+  <div id="offlineBar" class="offline-bar" hidden>オフラインです（記録・表示はそのまま使えます）</div>
+
+  <main class="app-main">
+    <!-- ============ ダッシュボード ============ -->
+    <section id="tab-dashboard" class="tab-panel" aria-label="ダッシュボード">
+      <!-- 100km ゴール進捗 -->
+      <div class="card">
+        <h2 class="card-title">行橋〜別府 100kmまでの練習</h2>
+        <div class="goal">
+          <div class="goal-figures">
+            <span id="goalDistance" class="goal-distance">0.0</span>
+            <span class="goal-unit">km / <span id="goalTarget">100</span>km</span>
+          </div>
+          <div class="progress"><div id="goalBar" class="progress-bar" style="width:0%"></div></div>
+          <div id="goalPercent" class="goal-percent">達成 0%</div>
+        </div>
+      </div>
+
+      <!-- 今日の実績 -->
+      <div class="card">
+        <h2 class="card-title">今日の実績</h2>
+        <div class="stats">
+          <div class="stat">
+            <div id="todayDistance" class="stat-value">0.0</div>
+            <div class="stat-label">距離(km)</div>
+          </div>
+          <div class="stat">
+            <div id="todaySteps" class="stat-value">0</div>
+            <div class="stat-label">歩数(歩)</div>
+          </div>
+          <div class="stat">
+            <div id="todayCalories" class="stat-value">0</div>
+            <div class="stat-label">カロリー(kcal)</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 歩行を記録（GPS） -->
+      <div class="card">
+        <h2 class="card-title">歩行を記録する</h2>
+        <p class="hint">スタートを押して歩くと、GPSで距離と時間を記録します（電波が無くてもOK）。</p>
+        <div id="trackLive" class="track-live" hidden>
+          <span id="trackDistance" class="track-distance">0.00 km</span>
+          <span id="trackTime" class="track-time">00:00</span>
+        </div>
+        <div id="trackStatus" class="track-status" role="status"></div>
+        <button id="trackToggle" class="btn btn-primary btn-xl">スタート</button>
+      </div>
+
+      <!-- 歩数の手入力 -->
+      <div class="card">
+        <h2 class="card-title">今日の歩数を入力</h2>
+        <p class="hint">iPhoneの「ヘルスケア」アプリの歩数を見て入力してください（任意）。</p>
+        <div class="row">
+          <input id="stepsInput" class="text-input" type="number" inputmode="numeric" min="0" placeholder="例）12000" />
+          <button id="stepsSave" class="btn btn-secondary">保存</button>
+        </div>
+      </div>
+
+      <!-- 7日グラフ -->
+      <div class="card">
+        <h2 class="card-title">この7日間の距離</h2>
+        <div id="weekChart" class="chart" aria-label="直近7日間の距離の棒グラフ"></div>
+      </div>
+
+      <!-- 設定 -->
+      <div class="card">
+        <h2 class="card-title">設定</h2>
+        <div class="row">
+          <label class="field-label" for="weightInput">体重(kg)</label>
+          <input id="weightInput" class="text-input" type="number" inputmode="decimal" min="0" placeholder="例）60" />
+          <button id="weightSave" class="btn btn-secondary">保存</button>
+        </div>
+        <p class="hint">体重はカロリー計算に使います。端末内だけに保存され、外部には送信しません。</p>
+      </div>
+    </section>
+
+    <!-- ============ グルメ ============ -->
+    <section id="tab-gourmet" class="tab-panel" aria-label="周辺グルメ" hidden>
+      <div class="card">
+        <h2 class="card-title">いま近くで営業中のお店</h2>
+        <p class="hint">現在地から半径500m以内で、いま営業している飲食店を探します。</p>
+        <button id="gourmetSearch" class="btn btn-primary btn-xl">現在地で探す</button>
+        <button id="gourmetHere" class="btn btn-secondary" hidden>この場所で更新</button>
+        <div id="gourmetStatus" class="track-status" role="status"></div>
+      </div>
+      <div id="gourmetList" class="list"></div>
+      <p class="note">※ 営業時間はOpenStreetMapの提供データに基づく目安です。実際の営業状況は店舗にご確認ください。</p>
+    </section>
+  </main>
+
+  <!-- 下部タブ -->
+  <nav class="tabbar" aria-label="メインメニュー">
+    <button class="tab-btn is-active" data-tab="dashboard">
+      <span class="tab-ico" aria-hidden="true">📊</span><span class="tab-text">ダッシュボード</span>
+    </button>
+    <button class="tab-btn" data-tab="gourmet">
+      <span class="tab-ico" aria-hidden="true">🍴</span><span class="tab-text">グルメ</span>
+    </button>
+  </nav>
+
+  <!-- 初回ヘルプ / つかいかた -->
+  <div id="helpOverlay" class="overlay" hidden>
+    <div class="overlay-card" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+      <h2 id="helpTitle" class="overlay-title">ようこそ！つかいかた</h2>
+      <ol class="help-list">
+        <li><b>ホーム画面に追加</b>すると、アプリのように使えます（共有ボタン →「ホーム画面に追加」)。</li>
+        <li><b>ダッシュボード</b>：「スタート」を押して歩くと、距離と時間を記録します。歩数は手入力できます。</li>
+        <li><b>グルメ</b>：「現在地で探す」を押すと、近くの営業中のお店が表示されます。</li>
+        <li>記録は<b>あなたの端末の中だけ</b>に保存されます。電波が無くても使えます。</li>
+      </ol>
+      <p class="help-note">位置情報の利用をたずねられたら「許可」を選んでください。</p>
+      <button id="helpClose" class="btn btn-primary btn-xl">はじめる</button>
+    </div>
+  </div>
+
+  <script src="js/db.js"></script>
+  <script src="js/tracker.js"></script>
+  <script src="js/dashboard.js"></script>
+  <script src="js/gourmet.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

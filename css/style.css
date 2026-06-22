@@ -1,0 +1,167 @@
+:root {
+  --bg: #f5f3ec;
+  --surface: #ffffff;
+  --text: #1d1f1b;
+  --muted: #5f6b60;
+  --primary: #2f6b4f;
+  --primary-press: #245540;
+  --secondary: #e7ede8;
+  --secondary-text: #234a38;
+  --border: #d9ddd4;
+  --accent: #c7732b;
+  --danger: #b4392f;
+  --bar-bg: #e3e7df;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14171400;
+    --bg: #121512;
+    --surface: #1d211c;
+    --text: #eef1ea;
+    --muted: #a6b0a4;
+    --primary: #4f9c75;
+    --primary-press: #3f805f;
+    --secondary: #26302a;
+    --secondary-text: #cfe6da;
+    --border: #2c332c;
+    --accent: #e0954f;
+    --danger: #e0695f;
+    --bar-bg: #2a312a;
+  }
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; padding: 0; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Segoe UI", sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  padding-bottom: calc(72px + var(--safe-bottom));
+}
+
+/* ヘッダー */
+.app-header {
+  position: sticky; top: 0; z-index: 10;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: calc(10px + var(--safe-top)) 16px 10px;
+  background: var(--primary); color: #fff;
+}
+.app-title { font-size: 1.15rem; font-weight: 700; margin: 0; }
+.icon-btn {
+  width: 40px; height: 40px; border-radius: 50%;
+  border: 2px solid rgba(255,255,255,.7); background: transparent; color: #fff;
+  font-size: 1.1rem; font-weight: 700; cursor: pointer;
+}
+
+.offline-bar {
+  background: var(--accent); color: #fff; text-align: center;
+  font-size: .9rem; padding: 6px 12px;
+}
+
+/* メイン */
+.app-main { max-width: 680px; margin: 0 auto; padding: 12px; }
+.tab-panel { display: block; }
+[hidden] { display: none !important; }
+
+/* カード */
+.card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 14px; padding: 16px; margin-bottom: 12px;
+}
+.card-title { font-size: 1.05rem; margin: 0 0 10px; }
+.hint { font-size: .85rem; color: var(--muted); margin: 0 0 10px; }
+.note { font-size: .8rem; color: var(--muted); text-align: center; padding: 4px 8px 0; }
+
+/* ゴール */
+.goal-figures { display: flex; align-items: baseline; gap: 6px; }
+.goal-distance { font-size: 2.4rem; font-weight: 800; color: var(--primary); }
+.goal-unit { font-size: 1rem; color: var(--muted); }
+.progress { height: 16px; background: var(--bar-bg); border-radius: 999px; overflow: hidden; margin: 10px 0 6px; }
+.progress-bar { height: 100%; background: var(--primary); border-radius: 999px; transition: width .4s ease; }
+.goal-percent { font-size: .9rem; color: var(--muted); }
+
+/* 統計 */
+.stats { display: flex; gap: 8px; }
+.stat { flex: 1; text-align: center; background: var(--secondary); border-radius: 12px; padding: 12px 4px; }
+.stat-value { font-size: 1.6rem; font-weight: 800; color: var(--secondary-text); }
+.stat-label { font-size: .78rem; color: var(--muted); }
+
+/* トラッキング */
+.track-live { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
+.track-distance { font-size: 2rem; font-weight: 800; color: var(--primary); }
+.track-time { font-size: 1.4rem; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+.track-status { font-size: .9rem; color: var(--muted); min-height: 1.2em; margin: 6px 0; }
+
+/* 入力 */
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.field-label { font-size: .9rem; color: var(--muted); min-width: 64px; }
+.text-input {
+  flex: 1; min-width: 0; font-size: 1.1rem; padding: 12px 14px;
+  border: 1px solid var(--border); border-radius: 12px;
+  background: var(--bg); color: var(--text);
+}
+
+/* ボタン（大きく押しやすく） */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 52px; padding: 12px 20px; font-size: 1.05rem; font-weight: 700;
+  border: none; border-radius: 14px; cursor: pointer; width: 100%;
+}
+.btn-xl { min-height: 64px; font-size: 1.2rem; }
+.btn-primary { background: var(--primary); color: #fff; }
+.btn-primary:active { background: var(--primary-press); }
+.btn-primary.is-tracking { background: var(--danger); }
+.btn-secondary { background: var(--secondary); color: var(--secondary-text); width: auto; }
+.btn + .btn { margin-top: 10px; }
+
+/* グラフ */
+.chart { width: 100%; }
+.chart svg { width: 100%; height: auto; display: block; }
+
+/* リスト（グルメ） */
+.list { display: flex; flex-direction: column; gap: 10px; }
+.shop {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+  padding: 14px 16px; display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  text-decoration: none; color: inherit;
+}
+.shop-main { min-width: 0; }
+.shop-name { font-size: 1.1rem; font-weight: 700; }
+.shop-meta { font-size: .85rem; color: var(--muted); }
+.shop-dist { font-size: 1.2rem; font-weight: 800; color: var(--primary); white-space: nowrap; }
+.badge { display: inline-block; font-size: .72rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
+.badge-open { background: #d9efe2; color: #1c6b46; }
+.badge-unknown { background: #efe7d6; color: #8a6320; }
+.empty { text-align: center; color: var(--muted); padding: 30px 12px; }
+
+/* 下部タブ */
+.tabbar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+  display: flex; background: var(--surface); border-top: 1px solid var(--border);
+  padding-bottom: var(--safe-bottom);
+}
+.tab-btn {
+  flex: 1; background: none; border: none; cursor: pointer; color: var(--muted);
+  padding: 8px 4px 10px; display: flex; flex-direction: column; align-items: center; gap: 2px;
+  font-size: .8rem; min-height: 60px;
+}
+.tab-btn.is-active { color: var(--primary); font-weight: 700; }
+.tab-ico { font-size: 1.4rem; }
+
+/* オーバーレイ */
+.overlay {
+  position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.5);
+  display: flex; align-items: center; justify-content: center; padding: 20px;
+}
+.overlay-card {
+  background: var(--surface); color: var(--text); border-radius: 18px;
+  padding: 22px; max-width: 480px; width: 100%; max-height: 90vh; overflow: auto;
+}
+.overlay-title { margin: 0 0 12px; font-size: 1.25rem; }
+.help-list { padding-left: 1.2em; margin: 0 0 12px; }
+.help-list li { margin-bottom: 10px; }
+.help-note { font-size: .9rem; color: var(--muted); margin: 0 0 16px; }

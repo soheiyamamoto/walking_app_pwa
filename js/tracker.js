@@ -1,0 +1,87 @@
+// tracker.js — GPSによる歩行記録（オフラインでも動作）
+// 仕様4.1: 電波の無い山間部でもローカルに記録できる。
+// 仕様4.2: 常時通信せず、測位のみ。Wake Lockで画面を維持し誤停止を防ぐ。
+const Tracker = (() => {
+  let watchId = null;
+  let wakeLock = null;
+  let startTs = 0;
+  let points = [];       // {lat,lng,t,acc}
+  let distanceM = 0;
+  let timer = null;
+  let onUpdate = null;   // (distanceM, durationS) => void
+
+  // 2点間の距離(m)。Haversine。
+  function haversine(a, b) {
+    const R = 6371000;
+    const toRad = (d) => (d * Math.PI) / 180;
+    const dLat = toRad(b.lat - a.lat);
+    const dLng = toRad(b.lng - a.lng);
+    const la1 = toRad(a.lat), la2 = toRad(b.lat);
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(la1) * Math.cos(la2) * Math.sin(dLng / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(h));
+  }
+
+  async function requestWakeLock() {
+    try {
+      if ("wakeLock" in navigator) wakeLock = await navigator.wakeLock.request("screen");
+    } catch (_) { /* 非対応端末は無視 */ }
+  }
+  function releaseWakeLock() {
+    if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+  }
+
+  function isActive() { return watchId !== null; }
+
+  function start(cb) {
+    if (!("geolocation" in navigator)) {
+      return Promise.reject(new Error("この端末では位置情報が使えません"));
+    }
+    onUpdate = cb;
+    startTs = Date.now();
+    points = [];
+    distanceM = 0;
+    requestWakeLock();
+    timer = setInterval(() => {
+      if (onUpdate) onUpdate(distanceM, Math.round((Date.now() - startTs) / 1000));
+    }, 1000);
+
+    return new Promise((resolve, reject) => {
+      let started = false;
+      watchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          const p = {
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+            t: pos.timestamp,
+            acc: pos.coords.accuracy,
+          };
+          // ノイズ除去: 精度が悪い点は捨てる
+          if (p.acc != null && p.acc > 30) { if (!started) { started = true; resolve(); } return; }
+          const prev = points[points.length - 1];
+          if (prev) {
+            const d = haversine(prev, p);
+            if (d >= 3) { distanceM += d; points.push(p); } // 3m未満は静止とみなす
+          } else {
+            points.push(p);
+          }
+          if (!started) { started = true; resolve(); }
+        },
+        (err) => { if (!started) reject(err); },
+        { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 }
+      );
+    });
+  }
+
+  async function stop() {
+    if (watchId !== null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
+    if (timer) { clearInterval(timer); timer = null; }
+    releaseWakeLock();
+    const endTs = Date.now();
+    const durationS = Math.round((endTs - startTs) / 1000);
+    const walk = { startTs, endTs, distanceM: Math.round(distanceM), durationS, points };
+    if (distanceM >= 1) await DB.addWalk(walk); // ほぼ動いていない記録は保存しない
+    return walk;
+  }
+
+  return { start, stop, isActive };
+})();
