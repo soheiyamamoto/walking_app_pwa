@@ -1,6 +1,6 @@
 // sw.js — Service Worker（オフライン起動・省通信）
 // アプリ本体を install 時にキャッシュし、2回目以降はネット無しでも起動できる。
-const CACHE = "walking-app-v4";
+const CACHE = "walking-app-v5";
 const ASSETS = [
   "./",
   "./index.html",

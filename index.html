@@ -115,17 +115,32 @@
       </div>
     </section>
 
-    <!-- ============ グルメ ============ -->
-    <section id="tab-gourmet" class="tab-panel" aria-label="周辺グルメ" hidden>
+    <!-- ============ 周辺を探す（グルメ・自販機） ============ -->
+    <section id="tab-gourmet" class="tab-panel" aria-label="周辺を探す" hidden>
       <div class="card">
-        <h2 class="card-title">いま近くで営業中のお店</h2>
-        <p class="hint">現在地から半径500m以内で、いま営業している飲食店を探します。</p>
+        <h2 class="card-title">いま近くのお店・自動販売機</h2>
+        <p class="hint">現在地から半径500m以内の飲食店および清涼飲料水自販機を探します。</p>
+
+        <!-- フィルター切り替え -->
+        <div class="filter-group">
+          <button class="filter-btn is-active" data-filter="all">すべて</button>
+          <button class="filter-btn" data-filter="vending">🥤 自販機</button>
+          <button class="filter-btn" data-filter="food">🍴 グルメ</button>
+        </div>
+
         <button id="gourmetSearch" class="btn btn-primary btn-xl">現在地で探す</button>
         <button id="gourmetHere" class="btn btn-secondary" hidden>この場所で更新</button>
         <div id="gourmetStatus" class="track-status" role="status"></div>
       </div>
+
+      <!-- 周辺マップ（視覚化レーダー） -->
+      <div id="radarMapCard" class="card" hidden>
+        <h3 class="card-subtitle">周辺位置マップ（半径500m）</h3>
+        <div id="radarMap" class="radar-map"></div>
+      </div>
+
       <div id="gourmetList" class="list"></div>
-      <p class="note">※ 営業時間はOpenStreetMapの提供データに基づく目安です。実際の営業状況は店舗にご確認ください。</p>
+      <p class="note">※ 営業状態および自販機情報はOpenStreetMapのデータに基づく目安です。</p>
     </section>
   </main>
 
@@ -135,7 +150,7 @@
       <span class="tab-ico" aria-hidden="true">📊</span><span class="tab-text">ダッシュボード</span>
     </button>
     <button class="tab-btn" data-tab="gourmet">
-      <span class="tab-ico" aria-hidden="true">🍴</span><span class="tab-text">グルメ</span>
+      <span class="tab-ico" aria-hidden="true">🥤</span><span class="tab-text">周辺を探す</span>
     </button>
   </nav>
 

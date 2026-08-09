@@ -151,7 +151,25 @@ body {
 .record-meta { font-size: .82rem; color: var(--muted); }
 .record-edit { width: auto; min-height: 40px; padding: 8px 14px; }
 
-/* リスト（グルメ） */
+/* フィルター切り替え */
+.filter-group { display: flex; gap: 6px; margin-bottom: 12px; }
+.filter-btn {
+  flex: 1; min-height: 44px; font-size: .92rem; font-weight: 700;
+  border: 1px solid var(--border); border-radius: 10px;
+  background: var(--bg); color: var(--muted); cursor: pointer;
+}
+.filter-btn.is-active {
+  background: var(--primary); color: #fff; border-color: var(--primary);
+}
+
+/* レーダーマップ視覚化 */
+.card-subtitle { font-size: .95rem; font-weight: 700; margin: 0 0 10px; color: var(--muted); }
+.radar-map { width: 100%; border-radius: 12px; overflow: hidden; background: var(--bg); border: 1px solid var(--border); }
+.radar-map svg { width: 100%; height: auto; display: block; }
+.radar-pin { cursor: pointer; transition: transform .2s ease; }
+.radar-pin:hover { transform: scale(1.25); }
+
+/* リスト（グルメ・自販機） */
 .list { display: flex; flex-direction: column; gap: 10px; }
 .shop {
   background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
@@ -165,6 +183,7 @@ body {
 .badge { display: inline-block; font-size: .72rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
 .badge-open { background: #d9efe2; color: #1c6b46; }
 .badge-unknown { background: #efe7d6; color: #8a6320; }
+.badge-vending { background: #dbeafe; color: #1e40af; }
 .empty { text-align: center; color: var(--muted); padding: 30px 12px; }
 
 /* 下部タブ */

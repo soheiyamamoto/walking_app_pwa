@@ -75,7 +75,7 @@ const Tracker = (() => {
   function startUpdateTimer() {
     timer = setInterval(() => {
       if (onUpdate) onUpdate(distanceM, Math.round((Date.now() - startTs) / 1000));
-      DB.updateSession(sessionId, { distanceM: Math.round(distanceM) });
+      DB.updateSession(sessionId, { distanceM: Math.round(distanceM), points: points.slice() });
     }, 1000);
   }
 
@@ -102,6 +102,7 @@ const Tracker = (() => {
       steps: null,
       source: "auto",
       pauses: [],
+      points: [],
       createdAt: startTs,
       updatedAt: startTs,
     });
@@ -117,7 +118,7 @@ const Tracker = (() => {
     releaseWakeLock();
     pauses.push({ pauseTs: Date.now(), resumeTs: null });
     sessionStatus = "paused";
-    DB.updateSession(sessionId, { status: "paused", pauses: pauses.slice() });
+    DB.updateSession(sessionId, { status: "paused", pauses: pauses.slice(), distanceM: Math.round(distanceM), points: points.slice() });
   }
 
   function resume() {
@@ -126,7 +127,7 @@ const Tracker = (() => {
     if (last) last.resumeTs = Date.now();
     sessionStatus = "tracking";
     skipNextFix = true;
-    DB.updateSession(sessionId, { status: "active", pauses: pauses.slice() });
+    DB.updateSession(sessionId, { status: "active", pauses: pauses.slice(), distanceM: Math.round(distanceM), points: points.slice() });
     requestWakeLock();
     startUpdateTimer();
     return beginWatch();
@@ -142,11 +143,11 @@ const Tracker = (() => {
       if (last && last.resumeTs == null) last.resumeTs = endTs;
     }
     const durationS = Math.round((endTs - startTs) / 1000);
-    const walk = { startTs, endTs, distanceM: Math.round(distanceM), durationS, points };
+    const walk = { startTs, endTs, distanceM: Math.round(distanceM), durationS, points: points.slice() };
     if (distanceM >= 1) {
       await DB.addWalk(walk); // ほぼ動いていない記録は保存しない
       await DB.updateSession(sessionId, {
-        endTs, distanceM: Math.round(distanceM), status: "completed", pauses: pauses.slice(),
+        endTs, distanceM: Math.round(distanceM), status: "completed", pauses: pauses.slice(), points: points.slice(),
       });
     } else {
       await DB.deleteSession(sessionId);
@@ -154,6 +155,7 @@ const Tracker = (() => {
     sessionId = null;
     sessionStatus = "idle";
     pauses = [];
+    points = [];
     return walk;
   }
 
@@ -179,7 +181,7 @@ const Tracker = (() => {
     distanceM = session.distanceM || 0;
     pauses = session.pauses || [];
     sessionStatus = session.status;
-    points = [];
+    points = Array.isArray(session.points) ? session.points.slice() : [];
 
     if (sessionStatus === "tracking") {
       skipNextFix = true;
