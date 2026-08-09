@@ -1,24 +1,18 @@
 // dashboard.js — 実績の集計・表示（仕様3.1）
-// 距離: GPS記録(walks)の合計 / 歩数: 手入力 / カロリー: 体重×距離km×1.036
+// 距離・歩数: sessionsストアの合算 / カロリー: 体重×距離km×1.036
+// dateKey() は db.js で定義された共通ロジックを使用する。
 const Dashboard = (() => {
   const DEFAULT_GOAL_KM = 100;
   const DEFAULT_WEIGHT = 60;
-
-  function dateKey(ts) {
-    const d = new Date(ts);
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, "0");
-    const day = String(d.getDate()).padStart(2, "0");
-    return `${y}-${m}-${day}`;
-  }
+  const EDIT_RANGE_DAYS = 14;
 
   async function getData() {
-    const [walks, goalKm, weight] = await Promise.all([
-      DB.allWalks(),
+    const [sessions, goalKm, weight] = await Promise.all([
+      DB.allSessions(),
       DB.getSetting("goalKm", DEFAULT_GOAL_KM),
       DB.getSetting("weightKg", DEFAULT_WEIGHT),
     ]);
-    return { walks, goalKm, weight };
+    return { sessions, goalKm, weight };
   }
 
   // 直近7日（古い→新しい）の日付キー配列
@@ -49,17 +43,91 @@ const Dashboard = (() => {
       `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="直近7日間の距離"><line x1="0" y1="${H - padB}" x2="${W}" y2="${H - padB}" stroke="var(--border)"></line>${bars}</svg>`;
   }
 
-  async function refresh() {
-    const { walks, goalKm, weight } = await getData();
-    const today = dateKey(Date.now());
+  function fmtHM(ts) {
+    const d = new Date(ts);
+    return `${d.getMonth() + 1}月${d.getDate()}日 ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  }
 
-    // 日別距離(km)
+  // 休憩合計時間・正味の歩行時間・休憩回数を算出する。
+  function sessionTimes(session) {
+    const pauses = session.pauses || [];
+    const end = session.endTs ?? Date.now();
+    const pauseMs = pauses.reduce((sum, p) => sum + ((p.resumeTs ?? end) - p.pauseTs), 0);
+    const netMs = Math.max(0, (end - session.startTs) - pauseMs);
+    return { netMs, pauseMs, pauseCount: pauses.length };
+  }
+  function fmtMin(ms) { return Math.round(ms / 60000); }
+
+  let bannerTimer = null;
+
+  function renderActiveBanner(active) {
+    const el = document.getElementById("activeSessionBanner");
+    clearInterval(bannerTimer);
+    bannerTimer = null;
+    if (!active) {
+      el.hidden = true;
+      el.classList.remove("is-paused");
+      return;
+    }
+    el.hidden = false;
+    if (active.status === "paused") {
+      const pauses = active.pauses || [];
+      const last = pauses[pauses.length - 1];
+      const ms = last ? Date.now() - last.pauseTs : 0;
+      el.classList.add("is-paused");
+      el.textContent = `一時停止中（休憩 ${fmtMin(ms)}分）`;
+      // Date.now()基準の再計算のみで済むため、再フェッチ無しで自身を再描画する。
+      bannerTimer = setInterval(() => renderActiveBanner(active), 15000);
+    } else {
+      el.classList.remove("is-paused");
+      el.textContent = `計測中: ${fmtHM(active.startTs)}〜`;
+    }
+  }
+
+  async function renderRecordList() {
+    const to = dateKey(Date.now());
+    const from = dateKey(Date.now() - (EDIT_RANGE_DAYS - 1) * 86400000);
+    const sessions = await DB.getSessionsInRange(from, to);
+    sessions.sort((a, b) => b.startTs - a.startTs);
+    const list = document.getElementById("recordList");
+    if (sessions.length === 0) {
+      list.innerHTML = `<p class="empty">直近${EDIT_RANGE_DAYS}日間の記録はありません</p>`;
+      return;
+    }
+    list.innerHTML = sessions.map((s) => {
+      const statusSuffix = s.status === "active" ? "（計測中）" : s.status === "paused" ? "（一時停止中）" : "";
+      const { netMs, pauseMs, pauseCount } = sessionTimes(s);
+      const timeLine = pauseCount > 0
+        ? `歩行 ${fmtMin(netMs)}分（休憩${pauseCount}回・計${fmtMin(pauseMs)}分）`
+        : `歩行 ${fmtMin(netMs)}分`;
+      return `
+      <div class="record-row" data-id="${s.id}">
+        <div class="record-main">
+          <div class="record-date">${fmtHM(s.startTs)}${statusSuffix}</div>
+          <div class="record-meta">${((s.distanceM || 0) / 1000).toFixed(2)} km ・ ${s.steps != null ? s.steps.toLocaleString() + " 歩" : "歩数未入力"}</div>
+          <div class="record-meta">${timeLine}</div>
+        </div>
+        <button class="btn btn-secondary record-edit" data-id="${s.id}">編集</button>
+      </div>
+    `;
+    }).join("");
+  }
+
+  async function refresh() {
+    const { sessions, goalKm, weight } = await getData();
+    const active = await DB.getActiveSession();
+    renderActiveBanner(active);
+    const today = active ? active.dateKey : dateKey(Date.now());
+
+    // 日別距離(km): sessions ストア（完了および現在進行中セッション）ベース
     const perDayKm = {};
     let totalM = 0;
-    walks.forEach((w) => {
-      const k = dateKey(w.startTs);
-      perDayKm[k] = (perDayKm[k] || 0) + w.distanceM / 1000;
-      totalM += w.distanceM;
+    sessions.forEach((s) => {
+      if (s.distanceM && (s.status === "completed" || s.status === "active" || s.status === "paused")) {
+        const k = s.dateKey || dateKey(s.startTs);
+        perDayKm[k] = (perDayKm[k] || 0) + s.distanceM / 1000;
+        totalM += s.distanceM;
+      }
     });
 
     // ゴール進捗
@@ -70,9 +138,10 @@ const Dashboard = (() => {
     document.getElementById("goalBar").style.width = pct + "%";
     document.getElementById("goalPercent").textContent = `達成 ${pct.toFixed(0)}%`;
 
-    // 今日の実績
+    // 今日の実績（歩数は sessions ストアの合算、距離は当日の合計）
+    const todaySessions = await DB.getSessionsByDateKey(today);
+    const todaySteps = todaySessions.reduce((sum, s) => sum + (s.steps || 0), 0);
     const todayKm = perDayKm[today] || 0;
-    const todaySteps = await DB.getSteps(today);
     const todayCal = Math.round(weight * todayKm * 1.036);
     document.getElementById("todayDistance").textContent = todayKm.toFixed(1);
     document.getElementById("todaySteps").textContent = todaySteps.toLocaleString();
@@ -83,6 +152,107 @@ const Dashboard = (() => {
     if (!weightEl.value) weightEl.placeholder = `例）${weight}`;
 
     renderChart(perDayKm);
+    await renderRecordList();
+  }
+
+  // その日の「手動セッション」を探す。なければ null。
+  async function findManualSessionForDate(key) {
+    const sessions = await DB.getSessionsByDateKey(key);
+    return sessions.find((s) => s.source === "manual") || null;
+  }
+
+  async function saveSteps(steps) {
+    const active = await DB.getActiveSession();
+    if (active) {
+      await DB.updateSession(active.id, { steps });
+      return;
+    }
+    const today = dateKey(Date.now());
+    const manual = await findManualSessionForDate(today);
+    if (manual) {
+      await DB.updateSession(manual.id, { steps });
+    } else {
+      const ts = Date.now();
+      await DB.createSession({
+        id: new Date(ts).toISOString(),
+        startTs: ts,
+        endTs: ts,
+        status: "completed",
+        dateKey: today,
+        distanceM: 0,
+        steps,
+        source: "manual",
+        createdAt: ts,
+        updatedAt: ts,
+      });
+    }
+  }
+
+  // ---- 手動追加・編集モーダル ----
+  function toLocalInputValue(ts) {
+    const d = new Date(ts);
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  function openEditModal(session) {
+    const overlay = document.getElementById("recordEditOverlay");
+    const startEl = document.getElementById("recordStart");
+    const endEl = document.getElementById("recordEnd");
+    const distEl = document.getElementById("recordDistance");
+    const stepsEl = document.getElementById("recordSteps");
+    const deleteBtn = document.getElementById("recordDelete");
+
+    overlay.dataset.id = session ? session.id : "";
+    startEl.value = session ? toLocalInputValue(session.startTs) : toLocalInputValue(Date.now());
+    endEl.value = session && session.endTs ? toLocalInputValue(session.endTs) : toLocalInputValue(Date.now());
+    distEl.value = session ? (session.distanceM / 1000).toFixed(2) : "";
+    stepsEl.value = session && session.steps != null ? session.steps : "";
+    deleteBtn.hidden = !session;
+    overlay.hidden = false;
+  }
+
+  function closeEditModal() {
+    document.getElementById("recordEditOverlay").hidden = true;
+  }
+
+  async function saveEditModal() {
+    const overlay = document.getElementById("recordEditOverlay");
+    const id = overlay.dataset.id;
+    const startTs = new Date(document.getElementById("recordStart").value).getTime();
+    const endTs = new Date(document.getElementById("recordEnd").value).getTime();
+    const km = parseFloat(document.getElementById("recordDistance").value) || 0;
+    const stepsVal = document.getElementById("recordSteps").value;
+    const steps = stepsVal === "" ? null : parseInt(stepsVal, 10);
+
+    if (isNaN(startTs) || isNaN(endTs)) return;
+
+    if (id) {
+      await DB.updateSession(id, {
+        startTs, endTs, dateKey: dateKey(startTs),
+        distanceM: Math.round(km * 1000), steps,
+      });
+    } else {
+      await DB.createSession({
+        id: new Date(startTs).toISOString(),
+        startTs, endTs, status: "completed",
+        dateKey: dateKey(startTs),
+        distanceM: Math.round(km * 1000),
+        steps,
+        source: "manual",
+        createdAt: Date.now(), updatedAt: Date.now(),
+      });
+    }
+    closeEditModal();
+    refresh();
+  }
+
+  async function deleteEditModal() {
+    const overlay = document.getElementById("recordEditOverlay");
+    const id = overlay.dataset.id;
+    if (id) await DB.deleteSession(id);
+    closeEditModal();
+    refresh();
   }
 
   function init() {
@@ -90,7 +260,7 @@ const Dashboard = (() => {
     document.getElementById("stepsSave").addEventListener("click", async () => {
       const v = parseInt(document.getElementById("stepsInput").value, 10);
       if (!isNaN(v) && v >= 0) {
-        await DB.setSteps(dateKey(Date.now()), v);
+        await saveSteps(v);
         document.getElementById("stepsInput").value = "";
         refresh();
       }
@@ -104,6 +274,22 @@ const Dashboard = (() => {
         refresh();
       }
     });
+
+    // 手動追加・編集
+    document.getElementById("recordAdd").addEventListener("click", () => openEditModal(null));
+    document.getElementById("recordList").addEventListener("click", async (e) => {
+      const btn = e.target.closest(".record-edit");
+      if (!btn) return;
+      const sessions = await DB.getSessionsInRange(
+        dateKey(Date.now() - (EDIT_RANGE_DAYS - 1) * 86400000), dateKey(Date.now())
+      );
+      const session = sessions.find((s) => s.id === btn.dataset.id);
+      if (session) openEditModal(session);
+    });
+    document.getElementById("recordCancel").addEventListener("click", closeEditModal);
+    document.getElementById("recordSave").addEventListener("click", saveEditModal);
+    document.getElementById("recordDelete").addEventListener("click", deleteEditModal);
+
     refresh();
   }
 

@@ -62,6 +62,17 @@ body {
   font-size: .9rem; padding: 6px 12px;
 }
 
+.update-banner {
+  background: var(--primary); color: #fff; text-align: center;
+  font-size: .9rem; font-weight: 700; padding: 8px 12px;
+  display: flex; align-items: center; justify-content: center; gap: 12px;
+  border-bottom: 1px solid rgba(255,255,255,.2);
+}
+.update-btn {
+  background: #fff; color: var(--primary); border: none;
+  padding: 4px 12px; border-radius: 6px; font-weight: 700; cursor: pointer;
+}
+
 /* メイン */
 .app-main { max-width: 680px; margin: 0 auto; padding: 12px; }
 .tab-panel { display: block; }
@@ -121,6 +132,24 @@ body {
 /* グラフ */
 .chart { width: 100%; }
 .chart svg { width: 100%; height: auto; display: block; }
+
+/* 計測中バナー */
+.session-banner {
+  background: var(--secondary); color: var(--secondary-text);
+  border-radius: 12px; padding: 10px 12px; font-size: .9rem; font-weight: 700;
+  margin-bottom: 10px;
+}
+.session-banner.is-paused { background: var(--accent); color: #fff; }
+
+/* 記録一覧 */
+.record-list { margin-top: 12px; }
+.record-row {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+  padding: 12px 14px; display: flex; justify-content: space-between; align-items: center; gap: 12px;
+}
+.record-date { font-size: .95rem; font-weight: 700; }
+.record-meta { font-size: .82rem; color: var(--muted); }
+.record-edit { width: auto; min-height: 40px; padding: 8px 14px; }
 
 /* リスト（グルメ） */
 .list { display: flex; flex-direction: column; gap: 10px; }

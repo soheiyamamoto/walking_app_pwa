@@ -13,6 +13,7 @@
 
   // ---- 歩行記録ボタン ----
   const toggle = document.getElementById("trackToggle");
+  const pauseBtn = document.getElementById("trackPauseToggle");
   const live = document.getElementById("trackLive");
   const distEl = document.getElementById("trackDistance");
   const timeEl = document.getElementById("trackTime");
@@ -32,6 +33,7 @@
           timeEl.textContent = fmtTime(s);
         });
         live.hidden = false;
+        pauseBtn.hidden = false;
         statusEl.textContent = "記録中です。歩き終えたら「ストップ」を押してください。";
         toggle.textContent = "ストップ";
         toggle.classList.add("is-tracking");
@@ -43,10 +45,30 @@
       toggle.textContent = "スタート";
       toggle.classList.remove("is-tracking");
       live.hidden = true;
+      pauseBtn.hidden = true;
+      pauseBtn.textContent = "一時停止";
       const km = (walk.distanceM / 1000).toFixed(2);
       statusEl.textContent = walk.distanceM >= 1 ? `お疲れさまでした！ ${km} km を記録しました。` : "移動が検出されなかったため記録しませんでした。";
       Dashboard.refresh();
     }
+  });
+
+  pauseBtn.addEventListener("click", async () => {
+    if (!Tracker.isPaused()) {
+      Tracker.pause();
+      pauseBtn.textContent = "再開";
+      statusEl.textContent = "一時停止中です。休憩が終わったら「再開」を押してください。";
+    } else {
+      statusEl.textContent = "現在地を再取得しています…";
+      try {
+        await Tracker.resume();
+        pauseBtn.textContent = "一時停止";
+        statusEl.textContent = "記録を再開しました。";
+      } catch (e) {
+        statusEl.textContent = "位置情報を再取得できませんでした。許可をご確認ください。";
+      }
+    }
+    Dashboard.refresh();
   });
 
   // ---- オンライン/オフライン監視 ----
@@ -68,14 +90,69 @@
   });
   DB.getSetting("helpSeen", false).then((seen) => { if (!seen) overlay.hidden = false; });
 
-  // ---- 初期化 ----
+  // ---- 初期化および未完了セッションの復元 ----
   Dashboard.init();
   Gourmet.init();
 
-  // ---- Service Worker 登録（オフライン対応）----
+  DB.getActiveSession().then(async (active) => {
+    if (!active) return;
+    const restored = await Tracker.restoreSession(active, (m, s) => {
+      distEl.textContent = (m / 1000).toFixed(2) + " km";
+      timeEl.textContent = fmtTime(s);
+    });
+    if (restored) {
+      live.hidden = false;
+      pauseBtn.hidden = false;
+      distEl.textContent = ((active.distanceM || 0) / 1000).toFixed(2) + " km";
+      if (Tracker.isPaused()) {
+        pauseBtn.textContent = "再開";
+        statusEl.textContent = "一時停止中です。休憩が終わったら「再開」を押してください。";
+      } else {
+        pauseBtn.textContent = "一時停止";
+        statusEl.textContent = "記録中です。歩き終えたら「ストップ」を押してください。";
+      }
+      toggle.textContent = "ストップ";
+      toggle.classList.add("is-tracking");
+    } else {
+      Dashboard.refresh();
+    }
+  });
+
+  // ---- Service Worker 登録（オフライン対応・能動的更新通知）----
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
-      navigator.serviceWorker.register("sw.js").catch((e) => console.warn("SW登録失敗", e));
+      navigator.serviceWorker.register("sw.js").then((reg) => {
+        const updateBanner = document.getElementById("updateBanner");
+        const updateBtn = document.getElementById("updateBtn");
+
+        function showUpdateBanner(worker) {
+          if (!updateBanner) return;
+          updateBanner.hidden = false;
+          updateBtn.onclick = () => {
+            worker.postMessage({ action: "skipWaiting" });
+            window.location.reload();
+          };
+        }
+
+        if (reg.waiting) showUpdateBanner(reg.waiting);
+        reg.addEventListener("updatefound", () => {
+          const newWorker = reg.installing;
+          if (newWorker) {
+            newWorker.addEventListener("statechange", () => {
+              if (newWorker.state === "installed" && navigator.serviceWorker.controller) {
+                showUpdateBanner(newWorker);
+              }
+            });
+          }
+        });
+
+        // タブ復帰時（画面再表示）に SW の更新をチェック
+        const checkUpdate = () => reg.update().catch(() => {});
+        document.addEventListener("visibilitychange", () => {
+          if (document.visibilityState === "visible") checkUpdate();
+        });
+        window.addEventListener("pageshow", checkUpdate);
+      }).catch((e) => console.warn("SW登録失敗", e));
     });
   }
 })();

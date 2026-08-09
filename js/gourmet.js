@@ -88,7 +88,8 @@ const Gourmet = (() => {
   async function fetchNearby(center) {
     const q = `[out:json][timeout:25];(` +
       `node["amenity"~"^(restaurant|cafe|fast_food)$"](around:${RADIUS},${center.lat},${center.lng});` +
-      `);out body;`;
+      `way["amenity"~"^(restaurant|cafe|fast_food)$"](around:${RADIUS},${center.lat},${center.lng});` +
+      `);out body center;`;
     const res = await fetch(ENDPOINT, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },

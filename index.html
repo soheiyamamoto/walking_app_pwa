@@ -24,6 +24,12 @@
   <!-- オフライン帯 -->
   <div id="offlineBar" class="offline-bar" hidden>オフラインです（記録・表示はそのまま使えます）</div>
 
+  <!-- SW更新通知バナー -->
+  <div id="updateBanner" class="update-banner" hidden>
+    <span>新しいバージョンがあります</span>
+    <button id="updateBtn" class="update-btn">更新する</button>
+  </div>
+
   <main class="app-main">
     <!-- ============ ダッシュボード ============ -->
     <section id="tab-dashboard" class="tab-panel" aria-label="ダッシュボード">
@@ -69,6 +75,7 @@
         </div>
         <div id="trackStatus" class="track-status" role="status"></div>
         <button id="trackToggle" class="btn btn-primary btn-xl">スタート</button>
+        <button id="trackPauseToggle" class="btn btn-secondary" hidden>一時停止</button>
       </div>
 
       <!-- 歩数の手入力 -->
@@ -79,6 +86,15 @@
           <input id="stepsInput" class="text-input" type="number" inputmode="numeric" min="0" placeholder="例）12000" />
           <button id="stepsSave" class="btn btn-secondary">保存</button>
         </div>
+      </div>
+
+      <!-- 記録の手動追加・編集 -->
+      <div class="card">
+        <h2 class="card-title">記録を追加・編集</h2>
+        <div id="activeSessionBanner" class="session-banner" hidden></div>
+        <p class="hint">夜間など日をまたぐ記録も、開始・終了時刻を指定して追加・修正できます（直近14日分）。</p>
+        <button id="recordAdd" class="btn btn-secondary">手動で記録を追加</button>
+        <div id="recordList" class="list record-list"></div>
       </div>
 
       <!-- 7日グラフ -->
@@ -135,6 +151,32 @@
       </ol>
       <p class="help-note">位置情報の利用をたずねられたら「許可」を選んでください。</p>
       <button id="helpClose" class="btn btn-primary btn-xl">はじめる</button>
+    </div>
+  </div>
+
+  <!-- 記録の手動追加・編集モーダル -->
+  <div id="recordEditOverlay" class="overlay" hidden>
+    <div class="overlay-card" role="dialog" aria-modal="true" aria-labelledby="recordEditTitle">
+      <h2 id="recordEditTitle" class="overlay-title">記録の追加・編集</h2>
+      <div class="row">
+        <label class="field-label" for="recordStart">開始</label>
+        <input id="recordStart" class="text-input" type="datetime-local" />
+      </div>
+      <div class="row">
+        <label class="field-label" for="recordEnd">終了</label>
+        <input id="recordEnd" class="text-input" type="datetime-local" />
+      </div>
+      <div class="row">
+        <label class="field-label" for="recordDistance">距離(km)</label>
+        <input id="recordDistance" class="text-input" type="number" inputmode="decimal" min="0" step="0.01" placeholder="例）3.50" />
+      </div>
+      <div class="row">
+        <label class="field-label" for="recordSteps">歩数</label>
+        <input id="recordSteps" class="text-input" type="number" inputmode="numeric" min="0" placeholder="例）5000" />
+      </div>
+      <button id="recordSave" class="btn btn-primary btn-xl">保存</button>
+      <button id="recordDelete" class="btn btn-secondary" hidden>この記録を削除</button>
+      <button id="recordCancel" class="btn btn-secondary">キャンセル</button>
     </div>
   </div>
 
