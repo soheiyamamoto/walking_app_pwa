@@ -26,7 +26,7 @@ const Gourmet = (() => {
     restaurant: "レストラン", cafe: "カフェ", fast_food: "ファストフード",
   };
 
-  // --- 軽量 opening_hours パーサ ---
+  // --- opening_hours パーサ ---
   const WD = { Su: 0, Mo: 1, Tu: 2, We: 3, Th: 4, Fr: 5, Sa: 6 };
   const toMin = (t) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
   function daySelMatch(sel, day) {
@@ -78,6 +78,7 @@ const Gourmet = (() => {
 
   const CONFIG = {
     gourmet: {
+      name: "グルメ",
       title: "いま近くで営業中のお店",
       hint: "現在地から半径500m以内で、いま営業している飲食店を探します。",
       note: "※ 営業時間はOpenStreetMapの提供データに基づく目安です。実際の営業状況は店舗にご確認ください。",
@@ -100,6 +101,7 @@ const Gourmet = (() => {
       }
     },
     vending: {
+      name: "自販機",
       title: "近くの自動販売機",
       hint: "現在地から半径500m以内の自動販売機を探します。",
       note: "※ 自動販売機情報はOpenStreetMapの提供データに基づく目安です。設置・稼働状況は現地でご確認ください。",
@@ -122,6 +124,7 @@ const Gourmet = (() => {
       }
     },
     toilet: {
+      name: "トイレ",
       title: "近くの公衆トイレ",
       hint: "現在地から半径500m以内の公衆トイレを探します。",
       note: "※ トイレ情報はOpenStreetMapの提供データに基づく目安です。設置・利用可否状況は現地でご確認ください。",
@@ -151,12 +154,27 @@ const Gourmet = (() => {
 
   function getPosition() {
     return new Promise((resolve, reject) => {
-      if (!("geolocation" in navigator)) return reject(new Error("位置情報が使えません"));
-      navigator.geolocation.getCurrentPosition(
-        (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude }),
-        (e) => reject(e),
-        { enableHighAccuracy: true, timeout: 20000, maximumAge: 30000 }
-      );
+      if (!("geolocation" in navigator)) return reject(new Error("お使いの端末・ブラウザでは位置情報（GPS）がサポートされていません。"));
+      
+      const tryGet = (highAcc) => {
+        navigator.geolocation.getCurrentPosition(
+          (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude }),
+          (e) => {
+            if (highAcc) {
+              tryGet(false);
+            } else {
+              let msg = "位置情報の取得に失敗しました。";
+              if (e.code === e.PERMISSION_DENIED) msg = "位置情報の利用が許可されていません。ブラウザの設定で位置情報を許可してください。";
+              else if (e.code === e.POSITION_UNAVAILABLE) msg = "現在地を取得できませんでした。電波やGPSの状態をご確認ください。";
+              else if (e.code === e.TIMEOUT) msg = "位置情報の取得がタイムアウトしました。再度お試しください。";
+              reject(new Error(msg));
+            }
+          },
+          { enableHighAccuracy: highAcc, timeout: highAcc ? 10000 : 15000, maximumAge: 30000 }
+        );
+      };
+      
+      tryGet(true);
     });
   }
 
@@ -168,7 +186,7 @@ const Gourmet = (() => {
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: "data=" + encodeURIComponent(q),
     });
-    if (!res.ok) throw new Error("検索に失敗しました（時間をおいて再度お試しください）");
+    if (!res.ok) throw new Error("Overpass APIへの通信に失敗しました（時間をおいて再度お試しください）");
     const data = await res.json();
     return (data.elements || [])
       .map((el) => {
@@ -233,7 +251,7 @@ const Gourmet = (() => {
     try {
       const center = await getPosition();
       lastLatLng = center;
-      setStatus(`近くの${currentCategory === "vending" ? "自販機" : currentCategory === "toilet" ? "トイレ" : "お店"}を探しています…`);
+      setStatus(`近くの${cfg.name}を探しています…`);
       const items = await fetchNearby(center, currentCategory);
       cachedResults[currentCategory] = items;
       render(items, currentCategory);
@@ -247,8 +265,9 @@ const Gourmet = (() => {
   }
 
   function switchCategory(catKey) {
-    if (!CONFIG[catKey] || currentCategory === catKey) return;
+    if (!CONFIG[catKey]) return;
     currentCategory = catKey;
+    
     document.querySelectorAll(".category-btn").forEach((btn) => {
       const active = btn.dataset.category === catKey;
       btn.classList.toggle("is-active", active);
@@ -262,7 +281,8 @@ const Gourmet = (() => {
     } else if (lastLatLng) {
       search(true);
     } else {
-      render([], catKey);
+      const list = document.getElementById("gourmetList");
+      if (list) list.innerHTML = `<div class="empty">「現在地で探す」を押すと、近くの${CONFIG[catKey].name}を検索します。</div>`;
       setStatus("");
     }
   }
