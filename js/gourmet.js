@@ -1,13 +1,13 @@
-// gourmet.js — 周辺を探す（グルメ・自動販売機）（仕様3.2拡張）
-//  検索範囲: 半径500m / 抽出: いま営業中のお店・飲料自販機 / 距離順 ＆ SVGレーダーマップ視覚化
+// gourmet.js — 周辺施設提案（グルメ・自動販売機・公衆トイレ）
+//  検索範囲: 半径500m / 通信量: テキストのみ・距離順
 //  オンライン時のみ動作。オフライン時は待機し、復帰時に自動再取得。
 const Gourmet = (() => {
   const RADIUS = 500;
   const ENDPOINT = "https://overpass-api.de/api/interpreter";
   let lastLatLng = null;     // 最後に検索した座標
-  let allItems = [];         // 取得した全スポット（グルメ＋自販機）
-  let currentFilter = "all"; // "all" | "vending" | "food"
   let pendingRetry = false;  // オフラインで待機中か
+  let currentCategory = "gourmet"; // 現在選択中のカテゴリ
+  const cachedResults = { gourmet: null, vending: null, toilet: null };
 
   function haversine(a, b) {
     const R = 6371000, toRad = (d) => (d * Math.PI) / 180;
@@ -16,11 +16,14 @@ const Gourmet = (() => {
       Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2;
     return 2 * R * Math.asin(Math.sqrt(h));
   }
-  const setStatus = (t) => { document.getElementById("gourmetStatus").textContent = t; };
 
-  const CATEGORY = {
+  const setStatus = (t) => {
+    const el = document.getElementById("gourmetStatus");
+    if (el) el.textContent = t;
+  };
+
+  const CATEGORY_MAP = {
     restaurant: "レストラン", cafe: "カフェ", fast_food: "ファストフード",
-    vending_machine: "自動販売機",
   };
 
   // --- 軽量 opening_hours パーサ ---
@@ -73,6 +76,79 @@ const Gourmet = (() => {
     return { open, text: open ? "営業中" : "営業時間外" };
   }
 
+  const CONFIG = {
+    gourmet: {
+      title: "いま近くで営業中のお店",
+      hint: "現在地から半径500m以内で、いま営業している飲食店を探します。",
+      note: "※ 営業時間はOpenStreetMapの提供データに基づく目安です。実際の営業状況は店舗にご確認ください。",
+      emptyText: "半径500m以内に、いま営業中のお店は見つかりませんでした。",
+      buildQuery: (lat, lng) => `[out:json][timeout:25];(node["amenity"~"^(restaurant|cafe|fast_food)$"](around:${RADIUS},${lat},${lng});way["amenity"~"^(restaurant|cafe|fast_food)$"](around:${RADIUS},${lat},${lng}););out body center;`,
+      parse: (el, dist) => {
+        if (!el.tags || !el.tags.name) return null;
+        const st = openState(el.tags);
+        if (st.open === false) return null;
+        return {
+          name: el.tags.name,
+          category: CATEGORY_MAP[el.tags.amenity] || "飲食店",
+          dist,
+          badge: st.open
+            ? `<span class="badge badge-open">営業中</span>`
+            : `<span class="badge badge-unknown">${st.text}</span>`,
+          lat: el.lat != null ? el.lat : (el.center && el.center.lat),
+          lng: el.lon != null ? el.lon : (el.center && el.center.lon),
+        };
+      }
+    },
+    vending: {
+      title: "近くの自動販売機",
+      hint: "現在地から半径500m以内の自動販売機を探します。",
+      note: "※ 自動販売機情報はOpenStreetMapの提供データに基づく目安です。設置・稼働状況は現地でご確認ください。",
+      emptyText: "半径500m以内に自動販売機は見つかりませんでした。",
+      buildQuery: (lat, lng) => `[out:json][timeout:25];(node["amenity"="vending_machine"](around:${RADIUS},${lat},${lng}););out body;`,
+      parse: (el, dist) => {
+        const tags = el.tags || {};
+        const name = tags.name || "自動販売機";
+        let typeText = "自動販売機";
+        if (tags.vending === "drinks") typeText = "飲料自販機";
+        else if (tags.vending) typeText = `自販機 (${tags.vending})`;
+        return {
+          name,
+          category: typeText,
+          dist,
+          badge: `<span class="badge badge-vending">自販機</span>`,
+          lat: el.lat != null ? el.lat : (el.center && el.center.lat),
+          lng: el.lon != null ? el.lon : (el.center && el.center.lon),
+        };
+      }
+    },
+    toilet: {
+      title: "近くの公衆トイレ",
+      hint: "現在地から半径500m以内の公衆トイレを探します。",
+      note: "※ トイレ情報はOpenStreetMapの提供データに基づく目安です。設置・利用可否状況は現地でご確認ください。",
+      emptyText: "半径500m以内に公衆トイレは見つかりませんでした。",
+      buildQuery: (lat, lng) => `[out:json][timeout:25];(node["amenity"="toilets"](around:${RADIUS},${lat},${lng}););out body;`,
+      parse: (el, dist) => {
+        const tags = el.tags || {};
+        const name = tags.name || "公衆トイレ";
+        let wcBadge = "";
+        if (tags.wheelchair === "yes") {
+          wcBadge = `<span class="badge badge-wheelchair">♿ 車椅子可</span>`;
+        } else if (tags.wheelchair === "limited") {
+          wcBadge = `<span class="badge badge-unknown">♿ 制限あり</span>`;
+        }
+        const mainBadge = `<span class="badge badge-toilet">トイレ</span>`;
+        return {
+          name,
+          category: "公衆トイレ",
+          dist,
+          badge: (mainBadge + " " + wcBadge).trim(),
+          lat: el.lat != null ? el.lat : (el.center && el.center.lat),
+          lng: el.lon != null ? el.lon : (el.center && el.center.lon),
+        };
+      }
+    }
+  };
+
   function getPosition() {
     return new Promise((resolve, reject) => {
       if (!("geolocation" in navigator)) return reject(new Error("位置情報が使えません"));
@@ -84,13 +160,9 @@ const Gourmet = (() => {
     });
   }
 
-  async function fetchNearby(center) {
-    const q = `[out:json][timeout:25];(` +
-      `node["amenity"~"^(restaurant|cafe|fast_food)$"](around:${RADIUS},${center.lat},${center.lng});` +
-      `way["amenity"~"^(restaurant|cafe|fast_food)$"](around:${RADIUS},${center.lat},${center.lng});` +
-      `node["amenity"="vending_machine"](around:${RADIUS},${center.lat},${center.lng});` +
-      `node["vending"~"^(drinks|beverages)$"](around:${RADIUS},${center.lat},${center.lng});` +
-      `);out body center;`;
+  async function fetchNearby(center, catKey) {
+    const cfg = CONFIG[catKey] || CONFIG.gourmet;
+    const q = cfg.buildQuery(center.lat, center.lng);
     const res = await fetch(ENDPOINT, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -98,179 +170,118 @@ const Gourmet = (() => {
     });
     if (!res.ok) throw new Error("検索に失敗しました（時間をおいて再度お試しください）");
     const data = await res.json();
-    const seen = new Set();
-    const items = [];
-
-    (data.elements || []).forEach((el) => {
-      const isVending = (el.tags && el.tags.amenity === "vending_machine") || (el.tags && el.tags.vending);
-      const name = (el.tags && el.tags.name) ? el.tags.name : (isVending ? "自動販売機" : null);
-      if (!name) return;
-
-      const lat = el.lat != null ? el.lat : (el.center && el.center.lat);
-      const lng = el.lon != null ? el.lon : (el.center && el.center.lon);
-      if (lat == null || lng == null) return;
-
-      const key = `${lat.toFixed(5)},${lng.toFixed(5)},${name}`;
-      if (seen.has(key)) return;
-      seen.add(key);
-
-      const dist = Math.round(haversine(center, { lat, lng }));
-      if (dist > RADIUS) return;
-
-      const st = openState(el.tags);
-      if (!isVending && st.open === false) return; // 営業時間外の飲食店は除外
-
-      const type = isVending ? "vending" : "food";
-      const category = isVending ? "自動販売機" : (CATEGORY[el.tags.amenity] || "飲食店");
-
-      items.push({
-        id: el.id,
-        name,
-        category,
-        type,
-        dist,
-        open: isVending ? true : st.open,
-        openText: isVending ? "設置店舗" : st.text,
-        lat, lng,
-      });
-    });
-
-    items.sort((a, b) => a.dist - b.dist);
-    return items;
+    return (data.elements || [])
+      .map((el) => {
+        const lat = el.lat != null ? el.lat : (el.center && el.center.lat);
+        const lng = el.lon != null ? el.lon : (el.center && el.center.lon);
+        if (lat == null || lng == null) return null;
+        const dist = Math.round(haversine(center, { lat, lng }));
+        return cfg.parse(el, dist);
+      })
+      .filter((s) => s != null && s.dist <= RADIUS)
+      .sort((a, b) => a.dist - b.dist);
   }
 
-  // レーダーマップ描画 (SVG視覚化)
-  function renderRadarMap(items, center) {
-    const card = document.getElementById("radarMapCard");
-    const container = document.getElementById("radarMap");
-    if (!center || !items.length) {
-      card.hidden = true;
-      return;
-    }
-    card.hidden = false;
-    const Size = 320, cx = 160, cy = 160, rMax = 130; // 500m -> 130px
-
-    // 方位と距離からXY座標を算出 (北: y-, 東: x+)
-    let pins = "";
-    items.forEach((item) => {
-      const dLat = (item.lat - center.lat) * 111000;
-      const dLng = (item.lng - center.lng) * 111000 * Math.cos((center.lat * Math.PI) / 180);
-      const x = cx + (dLng / RADIUS) * rMax;
-      const y = cy - (dLat / RADIUS) * rMax;
-      const icon = item.type === "vending" ? "🥤" : "🍴";
-      const mapUrl = `https://www.google.com/maps/search/?api=1&query=${item.lat},${item.lng}`;
-
-      pins += `<g class="radar-pin" transform="translate(${x.toFixed(1)},${y.toFixed(1)})" onclick="window.open('${mapUrl}','_blank')">
-        <circle r="14" fill="${item.type === 'vending' ? '#3b82f6' : '#10b981'}" opacity="0.2"></circle>
-        <text font-size="16" text-anchor="middle" dominant-baseline="central" y="1">${icon}</text>
-        <title>${item.name} (${item.dist}m)</title>
-      </g>`;
-    });
-
-    const svg = `<svg viewBox="0 0 ${Size} ${Size}" role="img" aria-label="周辺スポットのレーダーマップ">
-      <!-- 同心円ガイドリング -->
-      <circle cx="${cx}" cy="${cy}" r="${(rMax * 0.2).toFixed(1)}" stroke="var(--border)" stroke-dasharray="3,3" fill="none"></circle>
-      <circle cx="${cx}" cy="${cy}" r="${(rMax * 0.6).toFixed(1)}" stroke="var(--border)" stroke-dasharray="3,3" fill="none"></circle>
-      <circle cx="${cx}" cy="${cy}" r="${rMax}" stroke="var(--primary)" stroke-width="1.5" fill="none"></circle>
-
-      <!-- 方位ガイド軸 -->
-      <line x1="${cx}" y1="${cy - rMax}" x2="${cx}" y2="${cy + rMax}" stroke="var(--border)"></line>
-      <line x1="${cx - rMax}" y1="${cy}" x2="${cx + rMax}" y2="${cy}" stroke="var(--border)"></line>
-
-      <!-- 方位テキスト -->
-      <text x="${cx}" y="${cy - rMax - 6}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--muted)">N (北)</text>
-      <text x="${cx}" y="${cy + rMax + 14}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--muted)">S (南)</text>
-      <text x="${cx + rMax + 8}" y="${cy + 3}" text-anchor="start" font-size="10" font-weight="700" fill="var(--muted)">E</text>
-      <text x="${cx - rMax - 8}" y="${cy + 3}" text-anchor="end" font-size="10" font-weight="700" fill="var(--muted)">W</text>
-
-      <!-- 距離目安テキスト -->
-      <text x="${cx + 4}" y="${cy - rMax * 0.6 + 10}" font-size="9" fill="var(--muted)">300m</text>
-      <text x="${cx + 4}" y="${cy - rMax + 10}" font-size="9" fill="var(--muted)">500m</text>
-
-      <!-- ピン -->
-      ${pins}
-
-      <!-- 中心（現在地） -->
-      <circle cx="${cx}" cy="${cy}" r="7" fill="var(--danger)"></circle>
-      <circle cx="${cx}" cy="${cy}" r="12" fill="var(--danger)" opacity="0.3"></circle>
-    </svg>`;
-
-    container.innerHTML = svg;
-  }
-
-  function renderList(shops) {
+  function render(items, catKey) {
+    const cfg = CONFIG[catKey] || CONFIG.gourmet;
     const list = document.getElementById("gourmetList");
-    if (!shops.length) {
-      list.innerHTML = `<div class="empty">半径500m以内に該当する施設は見つかりませんでした。</div>`;
+    if (!list) return;
+
+    if (!items || !items.length) {
+      list.innerHTML = `<div class="empty">${cfg.emptyText}</div>`;
       return;
     }
-    list.innerHTML = shops.map((s) => {
+    list.innerHTML = items.map((s) => {
       const distText = s.dist < 1000 ? `${s.dist}m` : `${(s.dist / 1000).toFixed(1)}km`;
-      const badge = s.type === "vending"
-        ? `<span class="badge badge-vending">自販機</span>`
-        : s.open
-        ? `<span class="badge badge-open">営業中</span>`
-        : `<span class="badge badge-unknown">${s.openText}</span>`;
-      const icon = s.type === "vending" ? "🥤" : "🍴";
-      const mapUrl = `https://www.google.com/maps/search/?api=1&query=${s.lat},${s.lng}`;
+      const mapUrl = `https://www.openstreetmap.org/?mlat=${s.lat}&mlon=${s.lng}#map=18/${s.lat}/${s.lng}`;
       return `<a class="shop" href="${mapUrl}" target="_blank" rel="noopener">
         <div class="shop-main">
-          <div class="shop-name">${icon} ${s.name}</div>
-          <div class="shop-meta">${s.category}　${badge}</div>
+          <div class="shop-name">${s.name}</div>
+          <div class="shop-meta">${s.category}　${s.badge}</div>
         </div>
         <div class="shop-dist">${distText}</div>
       </a>`;
     }).join("");
   }
 
-  function applyFilter() {
-    const filtered = allItems.filter((item) => {
-      if (currentFilter === "vending") return item.type === "vending";
-      if (currentFilter === "food") return item.type === "food";
-      return true;
-    });
-    renderList(filtered);
-    renderRadarMap(filtered, lastLatLng);
+  function updateCardText(catKey) {
+    const cfg = CONFIG[catKey] || CONFIG.gourmet;
+    const titleEl = document.getElementById("poiTitle");
+    const hintEl = document.getElementById("poiHint");
+    const noteEl = document.getElementById("poiNote");
+    if (titleEl) titleEl.textContent = cfg.title;
+    if (hintEl) hintEl.textContent = cfg.hint;
+    if (noteEl) noteEl.textContent = cfg.note;
   }
 
-  async function search() {
+  async function search(forceFetch = false) {
     if (!navigator.onLine) {
       pendingRetry = true;
-      setStatus("オフラインです。電波が戻ると自動でお店・自販機を探します。");
+      setStatus("オフラインです。電波が戻ると自動で再検索します。");
       return;
     }
+    const cfg = CONFIG[currentCategory];
+    updateCardText(currentCategory);
+
+    if (!forceFetch && lastLatLng && cachedResults[currentCategory] !== null) {
+      render(cachedResults[currentCategory], currentCategory);
+      setStatus(`半径500m以内：${cachedResults[currentCategory].length}件`);
+      return;
+    }
+
     setStatus("現在地を取得しています…");
     try {
       const center = await getPosition();
       lastLatLng = center;
-      setStatus("近くのお店・自販機を探しています…");
-      allItems = await fetchNearby(center);
-      applyFilter();
-      const vCount = allItems.filter((i) => i.type === "vending").length;
-      const fCount = allItems.filter((i) => i.type === "food").length;
-      setStatus(`半径500m以内：グルメ ${fCount}件 / 自販機 ${vCount}件`);
-      document.getElementById("gourmetHere").hidden = false;
+      setStatus(`近くの${currentCategory === "vending" ? "自販機" : currentCategory === "toilet" ? "トイレ" : "お店"}を探しています…`);
+      const items = await fetchNearby(center, currentCategory);
+      cachedResults[currentCategory] = items;
+      render(items, currentCategory);
+      setStatus(`半径500m以内：${items.length}件`);
+      const hereBtn = document.getElementById("gourmetHere");
+      if (hereBtn) hereBtn.hidden = false;
       pendingRetry = false;
     } catch (e) {
       setStatus(e && e.message ? e.message : "取得に失敗しました。位置情報の許可をご確認ください。");
     }
   }
 
+  function switchCategory(catKey) {
+    if (!CONFIG[catKey] || currentCategory === catKey) return;
+    currentCategory = catKey;
+    document.querySelectorAll(".category-btn").forEach((btn) => {
+      const active = btn.dataset.category === catKey;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-selected", active ? "true" : "false");
+    });
+    updateCardText(catKey);
+
+    if (cachedResults[catKey] !== null) {
+      render(cachedResults[catKey], catKey);
+      setStatus(`半径500m以内：${cachedResults[catKey].length}件`);
+    } else if (lastLatLng) {
+      search(true);
+    } else {
+      render([], catKey);
+      setStatus("");
+    }
+  }
+
   function onOnline() {
-    if (pendingRetry) { setStatus("オンラインに復帰。再検索します…"); search(); }
+    if (pendingRetry) {
+      setStatus("オンラインに復帰。再検索します…");
+      search(true);
+    }
   }
 
   function init() {
-    document.getElementById("gourmetSearch").addEventListener("click", search);
-    document.getElementById("gourmetHere").addEventListener("click", search);
+    const searchBtn = document.getElementById("gourmetSearch");
+    const hereBtn = document.getElementById("gourmetHere");
+    if (searchBtn) searchBtn.addEventListener("click", () => search(true));
+    if (hereBtn) hereBtn.addEventListener("click", () => search(true));
 
-    // フィルターボタンイベント
-    document.querySelectorAll(".filter-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        currentFilter = btn.dataset.filter;
-        document.querySelectorAll(".filter-btn").forEach((b) => b.classList.toggle("is-active", b === btn));
-        applyFilter();
-      });
+    document.querySelectorAll(".category-btn").forEach((btn) => {
+      btn.addEventListener("click", () => switchCategory(btn.dataset.category));
     });
   }
 

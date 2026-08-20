@@ -118,31 +118,20 @@
     }
   });
 
-  // ---- Service Worker 登録（オフライン対応・能動的更新通知・自動リロード）----
+  // ---- Service Worker 登録（オフライン対応・能動的更新通知）----
   if ("serviceWorker" in navigator) {
-    // 新SWアクティブ時に画面を無操作で自動リロードして反映
-    let refreshing = false;
-    navigator.serviceWorker.addEventListener("controllerchange", () => {
-      if (!refreshing) {
-        refreshing = true;
-        window.location.reload();
-      }
-    });
-
     window.addEventListener("load", () => {
       navigator.serviceWorker.register("sw.js").then((reg) => {
         const updateBanner = document.getElementById("updateBanner");
         const updateBtn = document.getElementById("updateBtn");
 
         function showUpdateBanner(worker) {
-          if (worker) worker.postMessage({ action: "skipWaiting" });
-          if (updateBanner) {
-            updateBanner.hidden = false;
-            updateBtn.onclick = () => {
-              if (worker) worker.postMessage({ action: "skipWaiting" });
-              window.location.reload();
-            };
-          }
+          if (!updateBanner) return;
+          updateBanner.hidden = false;
+          updateBtn.onclick = () => {
+            worker.postMessage({ action: "skipWaiting" });
+            window.location.reload();
+          };
         }
 
         if (reg.waiting) showUpdateBanner(reg.waiting);
