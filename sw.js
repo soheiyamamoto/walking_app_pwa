@@ -1,5 +1,5 @@
 // sw.js — Service Worker（オフライン対応・Network-First優先）
-const CACHE = "walking-app-v8";
+const CACHE = "walking-app-v9";
 const ASSETS = [
   "./",
   "./index.html",

@@ -18,6 +18,12 @@
     <button id="helpBtn" class="icon-btn" aria-label="つかいかた" title="つかいかた">？</button>
   </header>
 
+    <!-- PWA更新通知バナー -->
+  <div id="updateBanner" class="offline-bar" style="background: var(--primary);" hidden>
+    新しいバージョンが利用可能です。
+    <button id="updateBtn" class="btn btn-secondary" style="margin-left: 8px; padding: 4px 12px; min-height: 32px; font-size: 0.85rem;">更新</button>
+  </div>
+
   <!-- オフライン警告バー -->
   <div id="offlineBar" class="offline-bar" hidden>
     通信オフライン：記録は端末に保存されます（電波復帰時に自動同期）
@@ -43,7 +49,7 @@
       <div class="card">
         <h2 class="card-title">いまの歩行を記録</h2>
         <div id="sessionBanner" class="session-banner" hidden></div>
-        <div class="track-live">
+        <div id="trackLive" class="track-live">
           <span id="trackDistance" class="track-distance">0.00 km</span>
           <span id="trackTime" class="track-time">00:00</span>
         </div>

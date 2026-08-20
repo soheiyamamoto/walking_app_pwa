@@ -271,18 +271,7 @@ const Dashboard = (() => {
   }
 
   function init() {
-    const stepsSaveBtn = document.getElementById("stepsSave");
-    if (stepsSaveBtn) {
-      stepsSaveBtn.addEventListener("click", async () => {
-        const stepsInput = document.getElementById("stepsInput");
-        const v = parseInt(stepsInput ? stepsInput.value : "", 10);
-        if (!isNaN(v) && v >= 0) {
-          await saveSteps(v);
-          if (stepsInput) stepsInput.value = "";
-          refresh();
-        }
-      });
-    }
+
 
     const weightSaveBtn = document.getElementById("weightSave");
     if (weightSaveBtn) {
