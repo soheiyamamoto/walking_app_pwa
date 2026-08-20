@@ -31,7 +31,7 @@
         <h2 class="card-title">100kmウォーク進捗</h2>
         <div class="goal-figures">
           <span id="goalDistance" class="goal-distance">0.0</span>
-          <span class="goal-unit">/ 100 km</span>
+          <span class="goal-unit">/ <span id="goalTarget">100</span> km</span>
         </div>
         <div class="progress" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100">
           <div id="goalBar" class="progress-bar" style="width: 0%;"></div>
@@ -65,7 +65,7 @@
             <div class="stat-label">歩数 (歩)</div>
           </div>
           <div class="stat">
-            <div id="todayCal" class="stat-value">0</div>
+            <div id="todayCalories" class="stat-value">0</div>
             <div class="stat-label">消費カロリー (kcal)</div>
           </div>
         </div>
@@ -81,7 +81,7 @@
       <div class="card">
         <h2 class="card-title">手動での記録・修正</h2>
         <p class="hint">歩行セッションの追加や歩数の編集ができます。</p>
-        <button id="manualAddBtn" class="btn btn-secondary">＋ 記録を手動追加</button>
+        <button id="recordAdd" class="btn btn-secondary">＋ 記録を手動追加</button>
         <div id="recordList" class="record-list"></div>
       </div>
 
@@ -148,7 +148,7 @@
   </div>
 
   <!-- 手動追加/編集モーダル -->
-  <div id="recordModal" class="overlay" hidden>
+  <div id="recordEditOverlay" class="overlay" hidden>
     <div class="overlay-card" role="dialog" aria-modal="true" aria-labelledby="recordModalTitle">
       <h2 id="recordModalTitle" class="overlay-title">歩行記録の編集</h2>
       <div class="row">

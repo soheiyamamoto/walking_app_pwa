@@ -6,7 +6,7 @@
     btn.addEventListener("click", () => {
       const tab = btn.dataset.tab;
       document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("is-active", b === btn));
-      Object.entries(panels).forEach(([k, el]) => { el.hidden = k !== tab; });
+      Object.entries(panels).forEach(([k, el]) => { if (el) el.hidden = k !== tab; });
       window.scrollTo(0, 0);
     });
   });
@@ -24,57 +24,63 @@
     return `${String(m).padStart(2, "0")}:${String(ss).padStart(2, "0")}`;
   }
 
-  toggle.addEventListener("click", async () => {
-    if (!Tracker.isActive()) {
-      statusEl.textContent = "現在地を取得しています…";
-      try {
-        await Tracker.start((m, s) => {
-          distEl.textContent = (m / 1000).toFixed(2) + " km";
-          timeEl.textContent = fmtTime(s);
-        });
-        live.hidden = false;
-        pauseBtn.hidden = false;
-        statusEl.textContent = "記録中です。歩き終えたら「ストップ」を押してください。";
-        toggle.textContent = "ストップ";
-        toggle.classList.add("is-tracking");
-      } catch (e) {
-        statusEl.textContent = "位置情報を取得できませんでした。許可をご確認ください。";
+  if (toggle) {
+    toggle.addEventListener("click", async () => {
+      if (!Tracker.isActive()) {
+        if (statusEl) statusEl.textContent = "現在地を取得しています…";
+        try {
+          await Tracker.start((m, s) => {
+            if (distEl) distEl.textContent = (m / 1000).toFixed(2) + " km";
+            if (timeEl) timeEl.textContent = fmtTime(s);
+          });
+          if (live) live.hidden = false;
+          if (pauseBtn) pauseBtn.hidden = false;
+          if (statusEl) statusEl.textContent = "記録中です。歩き終えたら「ストップ」を押してください。";
+          toggle.textContent = "ストップ";
+          toggle.classList.add("is-tracking");
+        } catch (e) {
+          if (statusEl) statusEl.textContent = "位置情報を取得できませんでした。許可をご確認ください。";
+        }
+      } else {
+        const walk = await Tracker.stop();
+        toggle.textContent = "スタート";
+        toggle.classList.remove("is-tracking");
+        if (live) live.hidden = true;
+        if (pauseBtn) {
+          pauseBtn.hidden = true;
+          pauseBtn.textContent = "一時停止";
+        }
+        const km = (walk.distanceM / 1000).toFixed(2);
+        if (statusEl) statusEl.textContent = walk.distanceM >= 1 ? `お疲れさまでした！ ${km} km を記録しました。` : "移動が検出されなかったため記録しませんでした。";
+        Dashboard.refresh();
       }
-    } else {
-      const walk = await Tracker.stop();
-      toggle.textContent = "スタート";
-      toggle.classList.remove("is-tracking");
-      live.hidden = true;
-      pauseBtn.hidden = true;
-      pauseBtn.textContent = "一時停止";
-      const km = (walk.distanceM / 1000).toFixed(2);
-      statusEl.textContent = walk.distanceM >= 1 ? `お疲れさまでした！ ${km} km を記録しました。` : "移動が検出されなかったため記録しませんでした。";
-      Dashboard.refresh();
-    }
-  });
+    });
+  }
 
-  pauseBtn.addEventListener("click", async () => {
-    if (!Tracker.isPaused()) {
-      Tracker.pause();
-      pauseBtn.textContent = "再開";
-      statusEl.textContent = "一時停止中です。休憩が終わったら「再開」を押してください。";
-    } else {
-      statusEl.textContent = "現在地を再取得しています…";
-      try {
-        await Tracker.resume();
-        pauseBtn.textContent = "一時停止";
-        statusEl.textContent = "記録を再開しました。";
-      } catch (e) {
-        statusEl.textContent = "位置情報を再取得できませんでした。許可をご確認ください。";
+  if (pauseBtn) {
+    pauseBtn.addEventListener("click", async () => {
+      if (!Tracker.isPaused()) {
+        Tracker.pause();
+        pauseBtn.textContent = "再開";
+        if (statusEl) statusEl.textContent = "一時停止中です。休憩が終わったら「再開」を押してください。";
+      } else {
+        if (statusEl) statusEl.textContent = "現在地を再取得しています…";
+        try {
+          await Tracker.resume();
+          pauseBtn.textContent = "一時停止";
+          if (statusEl) statusEl.textContent = "記録を再開しました。";
+        } catch (e) {
+          if (statusEl) statusEl.textContent = "位置情報を再取得できませんでした。許可をご確認ください。";
+        }
       }
-    }
-    Dashboard.refresh();
-  });
+      Dashboard.refresh();
+    });
+  }
 
   // ---- オンライン/オフライン監視 ----
   const bar = document.getElementById("offlineBar");
   function updateOnline() {
-    bar.hidden = navigator.onLine;
+    if (bar) bar.hidden = navigator.onLine;
     if (navigator.onLine) Gourmet.onOnline();
   }
   window.addEventListener("online", updateOnline);
@@ -83,12 +89,20 @@
 
   // ---- 初回ヘルプ ----
   const overlay = document.getElementById("helpOverlay");
-  document.getElementById("helpBtn").addEventListener("click", () => { overlay.hidden = false; });
-  document.getElementById("helpClose").addEventListener("click", async () => {
-    overlay.hidden = true;
-    await DB.setSetting("helpSeen", true);
-  });
-  DB.getSetting("helpSeen", false).then((seen) => { if (!seen) overlay.hidden = false; });
+  const helpBtn = document.getElementById("helpBtn");
+  const helpClose = document.getElementById("helpClose");
+  if (helpBtn && overlay) {
+    helpBtn.addEventListener("click", () => { overlay.hidden = false; });
+  }
+  if (helpClose && overlay) {
+    helpClose.addEventListener("click", async () => {
+      overlay.hidden = true;
+      await DB.setSetting("helpSeen", true);
+    });
+  }
+  if (overlay) {
+    DB.getSetting("helpSeen", false).then((seen) => { if (!seen) overlay.hidden = false; });
+  }
 
   // ---- 初期化および未完了セッションの復元 ----
   Dashboard.init();
@@ -97,28 +111,30 @@
   DB.getActiveSession().then(async (active) => {
     if (!active) return;
     const restored = await Tracker.restoreSession(active, (m, s) => {
-      distEl.textContent = (m / 1000).toFixed(2) + " km";
-      timeEl.textContent = fmtTime(s);
+      if (distEl) distEl.textContent = (m / 1000).toFixed(2) + " km";
+      if (timeEl) timeEl.textContent = fmtTime(s);
     });
     if (restored) {
-      live.hidden = false;
-      pauseBtn.hidden = false;
-      distEl.textContent = ((active.distanceM || 0) / 1000).toFixed(2) + " km";
+      if (live) live.hidden = false;
+      if (pauseBtn) pauseBtn.hidden = false;
+      if (distEl) distEl.textContent = ((active.distanceM || 0) / 1000).toFixed(2) + " km";
       if (Tracker.isPaused()) {
-        pauseBtn.textContent = "再開";
-        statusEl.textContent = "一時停止中です。休憩が終わったら「再開」を押してください。";
+        if (pauseBtn) pauseBtn.textContent = "再開";
+        if (statusEl) statusEl.textContent = "一時停止中です。休憩が終わったら「再開」を押してください。";
       } else {
-        pauseBtn.textContent = "一時停止";
-        statusEl.textContent = "記録中です。歩き終えたら「ストップ」を押してください。";
+        if (pauseBtn) pauseBtn.textContent = "一時停止";
+        if (statusEl) statusEl.textContent = "記録中です。歩き終えたら「ストップ」を押してください。";
       }
-      toggle.textContent = "ストップ";
-      toggle.classList.add("is-tracking");
+      if (toggle) {
+        toggle.textContent = "ストップ";
+        toggle.classList.add("is-tracking");
+      }
     } else {
       Dashboard.refresh();
     }
   });
 
-  // ---- Service Worker 登録（オフライン対応・能動的更新通知）----
+  // ---- Service Worker 登録 ----
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
       navigator.serviceWorker.register("sw.js").then((reg) => {
@@ -128,10 +144,12 @@
         function showUpdateBanner(worker) {
           if (!updateBanner) return;
           updateBanner.hidden = false;
-          updateBtn.onclick = () => {
-            worker.postMessage({ action: "skipWaiting" });
-            window.location.reload();
-          };
+          if (updateBtn) {
+            updateBtn.onclick = () => {
+              worker.postMessage({ action: "skipWaiting" });
+              window.location.reload();
+            };
+          }
         }
 
         if (reg.waiting) showUpdateBanner(reg.waiting);
@@ -146,7 +164,6 @@
           }
         });
 
-        // タブ復帰時（画面再表示）に SW の更新をチェック
         const checkUpdate = () => reg.update().catch(() => {});
         document.addEventListener("visibilitychange", () => {
           if (document.visibilityState === "visible") checkUpdate();

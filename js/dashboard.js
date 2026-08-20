@@ -28,68 +28,77 @@ const Dashboard = (() => {
     const max = Math.max(0.1, ...days.map((d) => perDayKm[d] || 0));
     const W = 680, H = 220, padB = 28, padT = 22, n = days.length;
     const slot = W / n, bw = slot * 0.56;
-    let bars = "";
+    const chartEl = document.getElementById("weeklyChart");
+    if (!chartEl) return;
+
+    let svg = `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">`;
     days.forEach((d, i) => {
       const km = perDayKm[d] || 0;
       const h = ((H - padB - padT) * km) / max;
       const x = i * slot + (slot - bw) / 2;
       const y = H - padB - h;
       const label = d.slice(5).replace("-", "/");
-      bars += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(0, h).toFixed(1)}" rx="4" fill="var(--primary)"></rect>`;
-      if (km > 0) bars += `<text x="${(x + bw / 2).toFixed(1)}" y="${(y - 4).toFixed(1)}" text-anchor="middle" font-size="13" fill="var(--muted)">${km.toFixed(1)}</text>`;
-      bars += `<text x="${(x + bw / 2).toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="12" fill="var(--muted)">${label}</text>`;
+
+      svg += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="6" fill="var(--primary)" opacity="0.95" />`;
+      if (km > 0) {
+        svg += `<text x="${(x + bw / 2).toFixed(1)}" y="${(y - 6).toFixed(1)}" text-anchor="middle" font-size="13" font-weight="700" fill="var(--primary)">${km.toFixed(1)}</text>`;
+      }
+      svg += `<text x="${(x + bw / 2).toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="12" fill="var(--muted)">${label}</text>`;
     });
-    document.getElementById("weekChart").innerHTML =
-      `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="直近7日間の距離"><line x1="0" y1="${H - padB}" x2="${W}" y2="${H - padB}" stroke="var(--border)"></line>${bars}</svg>`;
+    svg += `</svg>`;
+    chartEl.innerHTML = svg;
   }
 
+  function fmtMin(ms) {
+    return Math.round(ms / 60000);
+  }
   function fmtHM(ts) {
     const d = new Date(ts);
-    return `${d.getMonth() + 1}月${d.getDate()}日 ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    const m = d.getMonth() + 1;
+    const day = d.getDate();
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${m}/${day} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
   }
 
-  // 休憩合計時間・正味の歩行時間・休憩回数を算出する。
-  function sessionTimes(session) {
-    const pauses = session.pauses || [];
-    const end = session.endTs ?? Date.now();
-    const pauseMs = pauses.reduce((sum, p) => sum + ((p.resumeTs ?? end) - p.pauseTs), 0);
-    const netMs = Math.max(0, (end - session.startTs) - pauseMs);
+  function sessionTimes(s) {
+    const start = s.startTs || 0;
+    const end = s.endTs || (s.status === "active" || s.status === "paused" ? Date.now() : start);
+    const grossMs = Math.max(0, end - start);
+    const pauses = Array.isArray(s.pauses) ? s.pauses : [];
+    let pauseMs = 0;
+    for (const p of pauses) {
+      if (!p.start) continue;
+      const pEnd = p.end || (s.status === "paused" ? Date.now() : p.start);
+      pauseMs += Math.max(0, pEnd - p.start);
+    }
+    const netMs = Math.max(0, grossMs - pauseMs);
     return { netMs, pauseMs, pauseCount: pauses.length };
   }
-  function fmtMin(ms) { return Math.round(ms / 60000); }
-
-  let bannerTimer = null;
 
   function renderActiveBanner(active) {
-    const el = document.getElementById("activeSessionBanner");
-    clearInterval(bannerTimer);
-    bannerTimer = null;
+    const el = document.getElementById("sessionBanner");
+    if (!el) return;
     if (!active) {
       el.hidden = true;
-      el.classList.remove("is-paused");
+      el.textContent = "";
       return;
     }
+    const { netMs, pauseMs, pauseCount } = sessionTimes(active);
+    const stateText = active.status === "paused" ? "一時停止中" : "計測中";
+    const pauseInfo = pauseCount > 0 ? `（休憩 ${pauseCount}回・計${fmtMin(pauseMs)}分）` : "";
+    el.textContent = `▶ セッション${stateText}: 歩行 ${fmtMin(netMs)}分 ${pauseInfo}`;
+    el.classList.toggle("is-paused", active.status === "paused");
     el.hidden = false;
-    if (active.status === "paused") {
-      const pauses = active.pauses || [];
-      const last = pauses[pauses.length - 1];
-      const ms = last ? Date.now() - last.pauseTs : 0;
-      el.classList.add("is-paused");
-      el.textContent = `一時停止中（休憩 ${fmtMin(ms)}分）`;
-      // Date.now()基準の再計算のみで済むため、再フェッチ無しで自身を再描画する。
-      bannerTimer = setInterval(() => renderActiveBanner(active), 15000);
-    } else {
-      el.classList.remove("is-paused");
-      el.textContent = `計測中: ${fmtHM(active.startTs)}〜`;
-    }
   }
 
   async function renderRecordList() {
-    const to = dateKey(Date.now());
     const from = dateKey(Date.now() - (EDIT_RANGE_DAYS - 1) * 86400000);
+    const to = dateKey(Date.now());
     const sessions = await DB.getSessionsInRange(from, to);
     sessions.sort((a, b) => b.startTs - a.startTs);
     const list = document.getElementById("recordList");
+    if (!list) return;
+
     if (sessions.length === 0) {
       list.innerHTML = `<p class="empty">直近${EDIT_RANGE_DAYS}日間の記録はありません</p>`;
       return;
@@ -119,7 +128,6 @@ const Dashboard = (() => {
     renderActiveBanner(active);
     const today = active ? active.dateKey : dateKey(Date.now());
 
-    // 日別距離(km): sessions ストア（完了および現在進行中セッション）ベース
     const perDayKm = {};
     let totalM = 0;
     sessions.forEach((s) => {
@@ -130,32 +138,36 @@ const Dashboard = (() => {
       }
     });
 
-    // ゴール進捗
     const totalKm = totalM / 1000;
     const pct = Math.min(100, (totalKm / goalKm) * 100);
-    document.getElementById("goalDistance").textContent = totalKm.toFixed(1);
-    document.getElementById("goalTarget").textContent = goalKm;
-    document.getElementById("goalBar").style.width = pct + "%";
-    document.getElementById("goalPercent").textContent = `達成 ${pct.toFixed(0)}%`;
+    const goalDistEl = document.getElementById("goalDistance");
+    const goalTargetEl = document.getElementById("goalTarget");
+    const goalBarEl = document.getElementById("goalBar");
+    const goalPctEl = document.getElementById("goalPercent");
+    if (goalDistEl) goalDistEl.textContent = totalKm.toFixed(1);
+    if (goalTargetEl) goalTargetEl.textContent = goalKm;
+    if (goalBarEl) goalBarEl.style.width = pct + "%";
+    if (goalPctEl) goalPctEl.textContent = `達成 ${pct.toFixed(0)}%`;
 
-    // 今日の実績（歩数は sessions ストアの合算、距離は当日の合計）
     const todaySessions = await DB.getSessionsByDateKey(today);
     const todaySteps = todaySessions.reduce((sum, s) => sum + (s.steps || 0), 0);
     const todayKm = perDayKm[today] || 0;
     const todayCal = Math.round(weight * todayKm * 1.036);
-    document.getElementById("todayDistance").textContent = todayKm.toFixed(1);
-    document.getElementById("todaySteps").textContent = todaySteps.toLocaleString();
-    document.getElementById("todayCalories").textContent = todayCal.toLocaleString();
 
-    // 設定欄の初期値
+    const todayDistEl = document.getElementById("todayDistance");
+    const todayStepsEl = document.getElementById("todaySteps");
+    const todayCalEl = document.getElementById("todayCalories");
+    if (todayDistEl) todayDistEl.textContent = todayKm.toFixed(1);
+    if (todayStepsEl) todayStepsEl.textContent = todaySteps.toLocaleString();
+    if (todayCalEl) todayCalEl.textContent = todayCal.toLocaleString();
+
     const weightEl = document.getElementById("weightInput");
-    if (!weightEl.value) weightEl.placeholder = `例）${weight}`;
+    if (weightEl && !weightEl.value) weightEl.placeholder = `例）${weight}`;
 
     renderChart(perDayKm);
     await renderRecordList();
   }
 
-  // その日の「手動セッション」を探す。なければ null。
   async function findManualSessionForDate(key) {
     const sessions = await DB.getSessionsByDateKey(key);
     return sessions.find((s) => s.source === "manual") || null;
@@ -188,7 +200,6 @@ const Dashboard = (() => {
     }
   }
 
-  // ---- 手動追加・編集モーダル ----
   function toLocalInputValue(ts) {
     const d = new Date(ts);
     const pad = (n) => String(n).padStart(2, "0");
@@ -197,6 +208,7 @@ const Dashboard = (() => {
 
   function openEditModal(session) {
     const overlay = document.getElementById("recordEditOverlay");
+    if (!overlay) return;
     const startEl = document.getElementById("recordStart");
     const endEl = document.getElementById("recordEnd");
     const distEl = document.getElementById("recordDistance");
@@ -204,20 +216,22 @@ const Dashboard = (() => {
     const deleteBtn = document.getElementById("recordDelete");
 
     overlay.dataset.id = session ? session.id : "";
-    startEl.value = session ? toLocalInputValue(session.startTs) : toLocalInputValue(Date.now());
-    endEl.value = session && session.endTs ? toLocalInputValue(session.endTs) : toLocalInputValue(Date.now());
-    distEl.value = session ? (session.distanceM / 1000).toFixed(2) : "";
-    stepsEl.value = session && session.steps != null ? session.steps : "";
-    deleteBtn.hidden = !session;
+    if (startEl) startEl.value = session ? toLocalInputValue(session.startTs) : toLocalInputValue(Date.now());
+    if (endEl) endEl.value = session && session.endTs ? toLocalInputValue(session.endTs) : toLocalInputValue(Date.now());
+    if (distEl) distEl.value = session ? (session.distanceM / 1000).toFixed(2) : "";
+    if (stepsEl) stepsEl.value = session && session.steps != null ? session.steps : "";
+    if (deleteBtn) deleteBtn.hidden = !session;
     overlay.hidden = false;
   }
 
   function closeEditModal() {
-    document.getElementById("recordEditOverlay").hidden = true;
+    const overlay = document.getElementById("recordEditOverlay");
+    if (overlay) overlay.hidden = true;
   }
 
   async function saveEditModal() {
     const overlay = document.getElementById("recordEditOverlay");
+    if (!overlay) return;
     const id = overlay.dataset.id;
     const startTs = new Date(document.getElementById("recordStart").value).getTime();
     const endTs = new Date(document.getElementById("recordEnd").value).getTime();
@@ -249,6 +263,7 @@ const Dashboard = (() => {
 
   async function deleteEditModal() {
     const overlay = document.getElementById("recordEditOverlay");
+    if (!overlay) return;
     const id = overlay.dataset.id;
     if (id) await DB.deleteSession(id);
     closeEditModal();
@@ -256,39 +271,58 @@ const Dashboard = (() => {
   }
 
   function init() {
-    // 歩数保存
-    document.getElementById("stepsSave").addEventListener("click", async () => {
-      const v = parseInt(document.getElementById("stepsInput").value, 10);
-      if (!isNaN(v) && v >= 0) {
-        await saveSteps(v);
-        document.getElementById("stepsInput").value = "";
-        refresh();
-      }
-    });
-    // 体重保存
-    document.getElementById("weightSave").addEventListener("click", async () => {
-      const v = parseFloat(document.getElementById("weightInput").value);
-      if (!isNaN(v) && v > 0) {
-        await DB.setSetting("weightKg", v);
-        document.getElementById("weightInput").value = "";
-        refresh();
-      }
-    });
+    const stepsSaveBtn = document.getElementById("stepsSave");
+    if (stepsSaveBtn) {
+      stepsSaveBtn.addEventListener("click", async () => {
+        const stepsInput = document.getElementById("stepsInput");
+        const v = parseInt(stepsInput ? stepsInput.value : "", 10);
+        if (!isNaN(v) && v >= 0) {
+          await saveSteps(v);
+          if (stepsInput) stepsInput.value = "";
+          refresh();
+        }
+      });
+    }
 
-    // 手動追加・編集
-    document.getElementById("recordAdd").addEventListener("click", () => openEditModal(null));
-    document.getElementById("recordList").addEventListener("click", async (e) => {
-      const btn = e.target.closest(".record-edit");
-      if (!btn) return;
-      const sessions = await DB.getSessionsInRange(
-        dateKey(Date.now() - (EDIT_RANGE_DAYS - 1) * 86400000), dateKey(Date.now())
-      );
-      const session = sessions.find((s) => s.id === btn.dataset.id);
-      if (session) openEditModal(session);
-    });
-    document.getElementById("recordCancel").addEventListener("click", closeEditModal);
-    document.getElementById("recordSave").addEventListener("click", saveEditModal);
-    document.getElementById("recordDelete").addEventListener("click", deleteEditModal);
+    const weightSaveBtn = document.getElementById("weightSave");
+    if (weightSaveBtn) {
+      weightSaveBtn.addEventListener("click", async () => {
+        const weightInput = document.getElementById("weightInput");
+        const v = parseFloat(weightInput ? weightInput.value : "");
+        if (!isNaN(v) && v > 0) {
+          await DB.setSetting("weightKg", v);
+          if (weightInput) weightInput.value = "";
+          refresh();
+        }
+      });
+    }
+
+    const recordAddBtn = document.getElementById("recordAdd");
+    if (recordAddBtn) {
+      recordAddBtn.addEventListener("click", () => openEditModal(null));
+    }
+
+    const recordListEl = document.getElementById("recordList");
+    if (recordListEl) {
+      recordListEl.addEventListener("click", async (e) => {
+        const btn = e.target.closest(".record-edit");
+        if (!btn) return;
+        const sessions = await DB.getSessionsInRange(
+          dateKey(Date.now() - (EDIT_RANGE_DAYS - 1) * 86400000), dateKey(Date.now())
+        );
+        const session = sessions.find((s) => s.id === btn.dataset.id);
+        if (session) openEditModal(session);
+      });
+    }
+
+    const recordCancelBtn = document.getElementById("recordCancel");
+    if (recordCancelBtn) recordCancelBtn.addEventListener("click", closeEditModal);
+
+    const recordSaveBtn = document.getElementById("recordSave");
+    if (recordSaveBtn) recordSaveBtn.addEventListener("click", saveEditModal);
+
+    const recordDeleteBtn = document.getElementById("recordDelete");
+    if (recordDeleteBtn) recordDeleteBtn.addEventListener("click", deleteEditModal);
 
     refresh();
   }
