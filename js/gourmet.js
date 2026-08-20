@@ -3,7 +3,12 @@
 //  オンライン時のみ動作。オフライン時は待機し、復帰時に自動再取得。
 const Gourmet = (() => {
   const RADIUS = 500;
-  const ENDPOINT = "https://overpass-api.de/api/interpreter";
+  // Overpass API ミラーサーバー一覧（406/429/通信エラー時の自動フォールバック用）
+  const ENDPOINTS = [
+    "https://overpass-api.de/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
+    "https://overpass.nchc.org.tw/api/interpreter"
+  ];
   let lastLatLng = null;     // 最後に検索した座標
   let pendingRetry = false;  // オフラインで待機中か
   let currentCategory = "gourmet"; // 現在選択中のカテゴリ
@@ -178,26 +183,36 @@ const Gourmet = (() => {
     });
   }
 
+  // GET リクエスト＆マルチ・エンドポイント・フォールバック対応
   async function fetchNearby(center, catKey) {
     const cfg = CONFIG[catKey] || CONFIG.gourmet;
     const q = cfg.buildQuery(center.lat, center.lng);
-    const res = await fetch(ENDPOINT, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: "data=" + encodeURIComponent(q),
-    });
-    if (!res.ok) throw new Error("Overpass APIへの通信に失敗しました（時間をおいて再度お試しください）");
-    const data = await res.json();
-    return (data.elements || [])
-      .map((el) => {
-        const lat = el.lat != null ? el.lat : (el.center && el.center.lat);
-        const lng = el.lon != null ? el.lon : (el.center && el.center.lon);
-        if (lat == null || lng == null) return null;
-        const dist = Math.round(haversine(center, { lat, lng }));
-        return cfg.parse(el, dist);
-      })
-      .filter((s) => s != null && s.dist <= RADIUS)
-      .sort((a, b) => a.dist - b.dist);
+    const queryUrl = "?data=" + encodeURIComponent(q);
+
+    let lastError = null;
+    for (const endpoint of ENDPOINTS) {
+      try {
+        const res = await fetch(endpoint + queryUrl, {
+          method: "GET",
+          headers: { "Accept": "application/json" }
+        });
+        if (!res.ok) continue;
+        const data = await res.json();
+        return (data.elements || [])
+          .map((el) => {
+            const lat = el.lat != null ? el.lat : (el.center && el.center.lat);
+            const lng = el.lon != null ? el.lon : (el.center && el.center.lon);
+            if (lat == null || lng == null) return null;
+            const dist = Math.round(haversine(center, { lat, lng }));
+            return cfg.parse(el, dist);
+          })
+          .filter((s) => s != null && s.dist <= RADIUS)
+          .sort((a, b) => a.dist - b.dist);
+      } catch (err) {
+        lastError = err;
+      }
+    }
+    throw new Error("Overpass APIサーバーとの通信に失敗しました。時間をおいて再度お試しください。");
   }
 
   function render(items, catKey) {
@@ -248,6 +263,9 @@ const Gourmet = (() => {
     }
 
     setStatus("現在地を取得しています…");
+    const list = document.getElementById("gourmetList");
+    if (list) list.innerHTML = `<div class="empty">位置情報を取得し、周辺の${cfg.name}を検索中…</div>`;
+
     try {
       const center = await getPosition();
       lastLatLng = center;
@@ -260,7 +278,9 @@ const Gourmet = (() => {
       if (hereBtn) hereBtn.hidden = false;
       pendingRetry = false;
     } catch (e) {
-      setStatus(e && e.message ? e.message : "取得に失敗しました。位置情報の許可をご確認ください。");
+      const errMsg = e && e.message ? e.message : "取得に失敗しました。位置情報の許可をご確認ください。";
+      setStatus(errMsg);
+      if (list) list.innerHTML = `<div class="empty">${errMsg}</div>`;
     }
   }
 

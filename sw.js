@@ -1,5 +1,5 @@
 // sw.js — Service Worker（オフライン対応・Network-First優先）
-const CACHE = "walking-app-v6";
+const CACHE = "walking-app-v7";
 const ASSETS = [
   "./",
   "./index.html",
@@ -38,7 +38,6 @@ self.addEventListener("message", (e) => {
   }
 });
 
-// Network-First 戦略：オンライン時は常に最新アセットをサーバーから取得
 self.addEventListener("fetch", (e) => {
   const req = e.request;
   if (req.method !== "GET") return;
