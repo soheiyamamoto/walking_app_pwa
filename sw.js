@@ -1,6 +1,6 @@
 // sw.js — Service Worker（オフライン起動・省通信）
 // アプリ本体を install 時にキャッシュし、2回目以降はネット無しでも起動できる。
-const CACHE = "walking-app-v9";
+const CACHE = "walking-app-v10";
 const ASSETS = [
   "./",
   "./index.html",
@@ -21,7 +21,8 @@ self.addEventListener("install", (e) => {
   e.waitUntil(
     caches.open(CACHE)
       // 一部の外部リソースが取れなくても install は成功させる
-      .then((c) => Promise.allSettled(ASSETS.map((a) => c.add(a))))
+      // 版を上げた直後に古いHTTPキャッシュを掴まないよう、必ずサーバーから取り直す
+      .then((c) => Promise.allSettled(ASSETS.map((a) => c.add(new Request(a, { cache: "reload" })))))
       .then(() => self.skipWaiting())
   );
 });
