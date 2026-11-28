@@ -42,6 +42,10 @@ body {
   -webkit-font-smoothing: antialiased;
   padding-bottom: calc(72px + var(--safe-bottom));
 }
+body.is-walking {
+  padding-bottom: calc(72px + 200px + var(--safe-bottom));
+}
+body.is-walking .hide-while-walking { display: none !important; }
 
 /* ヘッダー */
 .app-header {
@@ -106,6 +110,58 @@ body {
 .track-distance { font-size: 2rem; font-weight: 800; color: var(--primary); }
 .track-time { font-size: 1.4rem; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
 .track-status { font-size: .9rem; color: var(--muted); min-height: 1.2em; margin: 6px 0; }
+.track-actions { display: flex; flex-direction: column; }
+body.is-walking .track-live { margin: 8px 0 16px; }
+body.is-walking .track-distance { font-size: 2.6rem; }
+body.is-walking .track-time { font-size: 1.8rem; }
+body.is-walking .card-track {
+  min-height: 42vh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+body.is-walking .track-actions {
+  position: fixed;
+  left: 0; right: 0;
+  bottom: calc(60px + var(--safe-bottom));
+  z-index: 15;
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 12px 12px 10px;
+  background: var(--bg);
+  border-top: 1px solid var(--border);
+  flex-direction: column-reverse;
+  gap: 10px;
+}
+body.is-walking .track-actions .btn + .btn { margin-top: 0; }
+body.is-walking #trackPauseToggle {
+  min-height: 88px;
+  font-size: 1.55rem;
+  letter-spacing: .04em;
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 8px 22px rgba(199, 115, 43, .45);
+}
+body.is-walking #trackPauseToggle.is-resume {
+  min-height: 96px;
+  font-size: 1.65rem;
+  background: var(--primary);
+  color: #fff;
+  box-shadow: 0 8px 22px rgba(47, 107, 79, .5);
+}
+body.is-walking #trackToggle.is-tracking {
+  min-height: 40px;
+  font-size: .88rem;
+  font-weight: 600;
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  box-shadow: none;
+}
+body.is-walking #trackToggle.is-tracking:active {
+  background: var(--secondary);
+  color: var(--muted);
+}
 
 /* 入力 */
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -126,8 +182,16 @@ body {
 .btn-primary { background: var(--primary); color: #fff; }
 .btn-primary:active { background: var(--primary-press); }
 .btn-primary.is-tracking { background: var(--danger); }
+.btn-danger { background: var(--danger); color: #fff; }
 .btn-secondary { background: var(--secondary); color: var(--secondary-text); width: auto; }
 .btn + .btn { margin-top: 10px; }
+#trackPauseToggle { width: 100%; }
+#trackPauseToggle.is-resume {
+  background: var(--primary);
+  color: #fff;
+}
+#confirmOverlay .btn,
+#doneOverlay .btn { width: 100%; }
 
 /* グラフ */
 .chart { width: 100%; }
@@ -151,36 +215,25 @@ body {
 .record-meta { font-size: .82rem; color: var(--muted); }
 .record-edit { width: auto; min-height: 40px; padding: 8px 14px; }
 
-/* リスト（グルメ・周辺施設） */
-.category-tabs {
-  display: flex;
-  background: var(--secondary);
-  padding: 4px;
-  border-radius: 12px;
-  margin-bottom: 12px;
-  gap: 4px;
+/* フィルター切り替え */
+.filter-group { display: flex; gap: 6px; margin-bottom: 12px; }
+.filter-btn {
+  flex: 1; min-height: 44px; font-size: .92rem; font-weight: 700;
+  border: 1px solid var(--border); border-radius: 10px;
+  background: var(--bg); color: var(--muted); cursor: pointer;
 }
-.category-btn {
-  flex: 1;
-  border: none;
-  background: transparent;
-  color: var(--muted);
-  font-size: .9rem;
-  font-weight: 700;
-  padding: 8px 4px;
-  border-radius: 9px;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-}
-.category-btn.is-active {
-  background: var(--surface);
-  color: var(--primary);
-  box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+.filter-btn.is-active {
+  background: var(--primary); color: #fff; border-color: var(--primary);
 }
 
+/* レーダーマップ視覚化 */
+.card-subtitle { font-size: .95rem; font-weight: 700; margin: 0 0 10px; color: var(--muted); }
+.radar-map { width: 100%; border-radius: 12px; overflow: hidden; background: var(--bg); border: 1px solid var(--border); }
+.radar-map svg { width: 100%; height: auto; display: block; }
+.radar-pin { cursor: pointer; transition: transform .2s ease; }
+.radar-pin:hover { transform: scale(1.25); }
+
+/* リスト（グルメ・自販機） */
 .list { display: flex; flex-direction: column; gap: 10px; }
 .shop {
   background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
@@ -194,9 +247,10 @@ body {
 .badge { display: inline-block; font-size: .72rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
 .badge-open { background: #d9efe2; color: #1c6b46; }
 .badge-unknown { background: #efe7d6; color: #8a6320; }
-.badge-vending { background: #fbeedc; color: #85531d; }
-.badge-toilet { background: #dceefb; color: #1d5285; }
-.badge-wheelchair { background: #e3e8f8; color: #2d4585; }
+.badge-vending { background: #dbeafe; color: #1e40af; }
+.badge-coke { background: #fee2e2; color: #991b1b; }
+.badge-conveni { background: #fef3c7; color: #92400e; }
+.badge-toilet { background: #ede9fe; color: #5b21b6; }
 .empty { text-align: center; color: var(--muted); padding: 30px 12px; }
 
 /* 下部タブ */
@@ -226,3 +280,24 @@ body {
 .help-list { padding-left: 1.2em; margin: 0 0 12px; }
 .help-list li { margin-bottom: 10px; }
 .help-note { font-size: .9rem; color: var(--muted); margin: 0 0 16px; }
+
+/* がんばり記録 */
+.month-summary { font-size: .9rem; color: var(--muted); margin: 10px 0 12px; }
+.month-calendar { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.cal-dow {
+  text-align: center; font-size: .72rem; color: var(--muted); font-weight: 700;
+  padding: 2px 0;
+}
+.cal-cell {
+  min-height: 44px; border-radius: 8px; background: var(--bg);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  font-size: .78rem; font-weight: 700; color: var(--muted);
+}
+.cal-cell.is-empty { background: transparent; }
+.cal-cell.is-walked { background: var(--secondary); color: var(--secondary-text); }
+.cal-cell.is-today { box-shadow: inset 0 0 0 2px var(--primary); }
+.cal-km { font-size: .65rem; font-weight: 700; color: var(--primary); line-height: 1.1; }
+
+/* 完了サマリ */
+.done-distance { font-size: 1.5rem; font-weight: 800; color: var(--primary); margin: 0 0 10px; }
+.done-meta { font-size: 1rem; color: var(--text); margin: 0 0 6px; }

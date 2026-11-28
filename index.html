@@ -2,97 +2,132 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>歩行練習サポート - 100kmウォーク</title>
-  <meta name="description" content="行橋〜別府100キロウォークなどの歩行練習をサポートするPWA。GPSによるリアルタイムトラッキング、周辺スポット検索、成果可視化を備えます。" />
-  <link rel="manifest" href="manifest.webmanifest" />
-  <link rel="icon" href="icons/icon-192.png" type="image/png" />
-  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>歩行練習サポート｜行橋〜別府100キロウォーク</title>
+  <meta name="description" content="行橋〜別府100キロウォークの練習を、距離・歩数の記録と周辺グルメ提案でサポート。" />
   <meta name="theme-color" content="#2f6b4f" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <!-- iOS ホーム画面対応 -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="歩行練習" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+  <link rel="icon" href="icons/icon-192.png" />
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
-  <!-- ヘッダー -->
   <header class="app-header">
     <h1 class="app-title">歩行練習サポート</h1>
-    <button id="helpBtn" class="icon-btn" aria-label="つかいかた" title="つかいかた">？</button>
+    <button id="helpBtn" class="icon-btn" aria-label="つかいかたを開く" title="つかいかた">？</button>
   </header>
 
-    <!-- PWA更新通知バナー -->
-  <div id="updateBanner" class="offline-bar" style="background: var(--primary);" hidden>
-    新しいバージョンが利用可能です。
-    <button id="updateBtn" class="btn btn-secondary" style="margin-left: 8px; padding: 4px 12px; min-height: 32px; font-size: 0.85rem;">更新</button>
-  </div>
+  <!-- オフライン帯 -->
+  <div id="offlineBar" class="offline-bar" hidden>オフラインです（記録・表示はそのまま使えます）</div>
 
-  <!-- オフライン警告バー -->
-  <div id="offlineBar" class="offline-bar" hidden>
-    通信オフライン：記録は端末に保存されます（電波復帰時に自動同期）
+  <!-- SW更新通知バナー -->
+  <div id="updateBanner" class="update-banner" hidden>
+    <span>新しいバージョンがあります</span>
+    <button id="updateBtn" class="update-btn">更新する</button>
   </div>
 
   <main class="app-main">
     <!-- ============ ダッシュボード ============ -->
     <section id="tab-dashboard" class="tab-panel" aria-label="ダッシュボード">
-      <!-- 目標進捗 -->
-      <div class="card">
-        <h2 class="card-title">100kmウォーク進捗</h2>
-        <div class="goal-figures">
-          <span id="goalDistance" class="goal-distance">0.0</span>
-          <span class="goal-unit">/ <span id="goalTarget">100</span> km</span>
-        </div>
-        <div class="progress" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100">
-          <div id="goalBar" class="progress-bar" style="width: 0%;"></div>
-        </div>
-        <div id="goalPercent" class="goal-percent">達成 0%</div>
-      </div>
-
-      <!-- トラッキング操作 -->
-      <div class="card">
-        <h2 class="card-title">いまの歩行を記録</h2>
-        <div id="sessionBanner" class="session-banner" hidden></div>
-        <div id="trackLive" class="track-live">
+      <!-- 歩行を記録（GPS） -->
+      <div id="trackCard" class="card card-track">
+        <h2 class="card-title">歩行を記録する</h2>
+        <p class="hint hide-while-walking">スタートで記録開始。信号やコンビニでは下の大きな「一時停止」。歩き終わりは上の小さな「終了する」（確認が出ます）。</p>
+        <div id="trackLive" class="track-live" hidden>
           <span id="trackDistance" class="track-distance">0.00 km</span>
           <span id="trackTime" class="track-time">00:00</span>
         </div>
-        <button id="trackToggle" class="btn btn-primary btn-xl">スタート</button>
-        <button id="trackPauseToggle" class="btn btn-secondary" style="margin-top: 8px;" hidden>一時停止</button>
-        <div id="trackStatus" class="track-status" role="status">ボタンを押すと計測を開始します。</div>
+        <div id="trackStatus" class="track-status" role="status"></div>
+        <div id="trackActions" class="track-actions">
+          <button id="trackPauseToggle" class="btn btn-xl" hidden>一時停止</button>
+          <button id="trackToggle" class="btn btn-primary btn-xl">スタート</button>
+        </div>
       </div>
 
-      <!-- 今日の統計 -->
-      <div class="card">
+      <!-- 今日の実績 -->
+      <div class="card hide-while-walking">
         <h2 class="card-title">今日の実績</h2>
         <div class="stats">
           <div class="stat">
             <div id="todayDistance" class="stat-value">0.0</div>
-            <div class="stat-label">距離 (km)</div>
+            <div class="stat-label">距離(km)</div>
           </div>
           <div class="stat">
             <div id="todaySteps" class="stat-value">0</div>
-            <div class="stat-label">歩数 (歩)</div>
+            <div class="stat-label">歩数(歩)</div>
           </div>
           <div class="stat">
             <div id="todayCalories" class="stat-value">0</div>
-            <div class="stat-label">消費カロリー (kcal)</div>
+            <div class="stat-label">カロリー(kcal)</div>
           </div>
         </div>
       </div>
 
-      <!-- 過去7日グラフ -->
-      <div class="card">
-        <h2 class="card-title">直近7日間の歩行距離</h2>
-        <div id="weeklyChart" class="chart"></div>
+      <!-- がんばり記録（連続日数・月間） -->
+      <div class="card hide-while-walking">
+        <h2 class="card-title">がんばり記録</h2>
+        <div class="stats">
+          <div class="stat">
+            <div id="streakCurrent" class="stat-value">0</div>
+            <div class="stat-label">連続(日)</div>
+          </div>
+          <div class="stat">
+            <div id="streakBest" class="stat-value">0</div>
+            <div class="stat-label">最長(日)</div>
+          </div>
+          <div class="stat">
+            <div id="monthKm" class="stat-value">0.0</div>
+            <div class="stat-label">今月(km)</div>
+          </div>
+        </div>
+        <div id="monthSummary" class="month-summary">今月 0日・0回</div>
+        <div id="monthCalendar" class="month-calendar" aria-label="今月の歩行カレンダー"></div>
       </div>
 
-      <!-- 歩数・手動記録入力 -->
-      <div class="card">
-        <h2 class="card-title">手動での記録・修正</h2>
-        <p class="hint">歩行セッションの追加や歩数の編集ができます。</p>
-        <button id="recordAdd" class="btn btn-secondary">＋ 記録を手動追加</button>
-        <div id="recordList" class="record-list"></div>
+      <!-- 100km ゴール進捗 -->
+      <div class="card hide-while-walking">
+        <h2 class="card-title">行橋〜別府 100kmまでの練習</h2>
+        <div class="goal">
+          <div class="goal-figures">
+            <span id="goalDistance" class="goal-distance">0.0</span>
+            <span class="goal-unit">km / <span id="goalTarget">100</span>km</span>
+          </div>
+          <div class="progress"><div id="goalBar" class="progress-bar" style="width:0%"></div></div>
+          <div id="goalPercent" class="goal-percent">達成 0%</div>
+        </div>
+      </div>
+
+      <!-- 歩数の手入力 -->
+      <div class="card hide-while-walking">
+        <h2 class="card-title">今日の歩数を入力</h2>
+        <p class="hint">iPhoneの「ヘルスケア」アプリの歩数を見て入力してください（任意）。</p>
+        <div class="row">
+          <input id="stepsInput" class="text-input" type="number" inputmode="numeric" min="0" placeholder="例）12000" />
+          <button id="stepsSave" class="btn btn-secondary">保存</button>
+        </div>
+      </div>
+
+      <!-- 記録の手動追加・編集 -->
+      <div class="card hide-while-walking">
+        <h2 class="card-title">記録を追加・編集</h2>
+        <div id="activeSessionBanner" class="session-banner" hidden></div>
+        <p class="hint">夜間など日をまたぐ記録も、開始・終了時刻を指定して追加・修正できます（直近14日分）。</p>
+        <button id="recordAdd" class="btn btn-secondary">手動で記録を追加</button>
+        <div id="recordList" class="list record-list"></div>
+      </div>
+
+      <!-- 7日グラフ -->
+      <div class="card hide-while-walking">
+        <h2 class="card-title">この7日間の距離</h2>
+        <div id="weekChart" class="chart" aria-label="直近7日間の距離の棒グラフ"></div>
       </div>
 
       <!-- 設定 -->
-      <div class="card">
+      <div class="card hide-while-walking">
         <h2 class="card-title">設定</h2>
         <div class="row">
           <label class="field-label" for="weightInput">体重(kg)</label>
@@ -103,28 +138,32 @@
       </div>
     </section>
 
-    <!-- ============ 周辺施設 ============ -->
-    <section id="tab-gourmet" class="tab-panel" aria-label="周辺施設" hidden>
+    <!-- ============ 周辺を探す（グルメ・トイレ・自販機） ============ -->
+    <section id="tab-gourmet" class="tab-panel" aria-label="周辺を探す" hidden>
       <div class="card">
-        <div class="category-tabs" role="tablist" aria-label="施設カテゴリ">
-          <button class="category-btn is-active" data-category="gourmet" role="tab" aria-selected="true">
-            <span>🍴</span> グルメ
-          </button>
-          <button class="category-btn" data-category="vending" role="tab" aria-selected="false">
-            <span>🥤</span> 自販機
-          </button>
-          <button class="category-btn" data-category="toilet" role="tab" aria-selected="false">
-            <span>🚻</span> トイレ
-          </button>
+        <h2 class="card-title">いま近くの周辺施設</h2>
+        <p class="hint">グルメは営業中の飲食店（半径500m）。トイレは近くの公衆トイレなど。自販機は飲料自販機（無いときはコンビニ）です。タブごとに別の施設だけが出ます。</p>
+
+        <!-- フィルター切り替え -->
+        <div class="filter-group">
+          <button class="filter-btn is-active" data-filter="food">🍴 グルメ</button>
+          <button class="filter-btn" data-filter="toilet">🚻 トイレ</button>
+          <button class="filter-btn" data-filter="vending">🥤 自販機</button>
         </div>
-        <h2 id="poiTitle" class="card-title">いま近くで営業中のお店</h2>
-        <p id="poiHint" class="hint">現在地から半径500m以内で、いま営業している飲食店を探します。</p>
+
         <button id="gourmetSearch" class="btn btn-primary btn-xl">現在地で探す</button>
         <button id="gourmetHere" class="btn btn-secondary" hidden>この場所で更新</button>
         <div id="gourmetStatus" class="track-status" role="status"></div>
       </div>
+
+      <!-- 周辺マップ（視覚化レーダー） -->
+      <div id="radarMapCard" class="card" hidden>
+        <h3 id="radarMapTitle" class="card-subtitle">周辺位置マップ</h3>
+        <div id="radarMap" class="radar-map"></div>
+      </div>
+
       <div id="gourmetList" class="list"></div>
-      <p id="poiNote" class="note">※ データはOpenStreetMapの提供データに基づく目安です。実際の状況は現地でご確認ください。</p>
+      <p class="note">※ OpenStreetMapのデータに基づく目安です。グルメは開店時間内の飲食店のみ（データが無い店は「営業時間不明」）。自販機は飲料自販機、無いときはコンビニ。トイレと自販機はグルメ欄には出しません。</p>
     </section>
   </main>
 
@@ -134,7 +173,7 @@
       <span class="tab-ico" aria-hidden="true">📊</span><span class="tab-text">ダッシュボード</span>
     </button>
     <button class="tab-btn" data-tab="gourmet">
-      <span class="tab-ico" aria-hidden="true">📍</span><span class="tab-text">周辺施設</span>
+      <span class="tab-ico" aria-hidden="true">🥤</span><span class="tab-text">周辺を探す</span>
     </button>
   </nav>
 
@@ -144,25 +183,46 @@
       <h2 id="helpTitle" class="overlay-title">ようこそ！つかいかた</h2>
       <ol class="help-list">
         <li><b>ホーム画面に追加</b>すると、アプリのように使えます（共有ボタン →「ホーム画面に追加」)。</li>
-        <li><b>ダッシュボード</b>：「スタート」を押して歩くと、距離と時間を記録します。歩数は手入力できます。</li>
-        <li><b>周辺施設</b>：「現在地で探す」を押すと、近くのお店や自販機・トイレが表示されます。</li>
+        <li><b>ダッシュボード</b>：「スタート」で記録。信号待ちは大きな「一時停止」。歩き終わりは小さな「終了する」（確認あり）。連続日数と今月の距離も残ります。</li>
+        <li><b>周辺を探す</b>：グルメ（営業中の飲食店）・トイレ・自販機をタブで切り替えます。混ざって表示されません。</li>
         <li>記録は<b>あなたの端末の中だけ</b>に保存されます。電波が無くても使えます。</li>
       </ol>
       <p class="help-note">位置情報の利用をたずねられたら「許可」を選んでください。</p>
-      <button id="helpClose" class="btn btn-primary">閉じる</button>
+      <button id="helpClose" class="btn btn-primary btn-xl">はじめる</button>
     </div>
   </div>
 
-  <!-- 手動追加/編集モーダル -->
+  <!-- 歩行完了サマリ -->
+  <div id="doneOverlay" class="overlay" hidden>
+    <div class="overlay-card" role="dialog" aria-modal="true" aria-labelledby="doneTitle">
+      <h2 id="doneTitle" class="overlay-title">お疲れさまでした</h2>
+      <p id="doneDistance" class="done-distance">0.00 km を記録しました</p>
+      <p id="doneStreak" class="done-meta"></p>
+      <p id="doneMonth" class="done-meta"></p>
+      <button id="doneClose" class="btn btn-primary btn-xl">閉じる</button>
+    </div>
+  </div>
+
+  <!-- ストップの確認 -->
+  <div id="confirmOverlay" class="overlay" hidden>
+    <div class="overlay-card" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmMessage">
+      <h2 id="confirmTitle" class="overlay-title">確認</h2>
+      <p id="confirmMessage" class="help-note"></p>
+      <button id="confirmOk" class="btn btn-primary btn-xl">OK</button>
+      <button id="confirmCancel" class="btn btn-secondary">キャンセル</button>
+    </div>
+  </div>
+
+  <!-- 記録の手動追加・編集モーダル -->
   <div id="recordEditOverlay" class="overlay" hidden>
-    <div class="overlay-card" role="dialog" aria-modal="true" aria-labelledby="recordModalTitle">
-      <h2 id="recordModalTitle" class="overlay-title">歩行記録の編集</h2>
+    <div class="overlay-card" role="dialog" aria-modal="true" aria-labelledby="recordEditTitle">
+      <h2 id="recordEditTitle" class="overlay-title">記録の追加・編集</h2>
       <div class="row">
-        <label class="field-label" for="recordStart">開始時刻</label>
+        <label class="field-label" for="recordStart">開始</label>
         <input id="recordStart" class="text-input" type="datetime-local" />
       </div>
       <div class="row">
-        <label class="field-label" for="recordEnd">終了時刻</label>
+        <label class="field-label" for="recordEnd">終了</label>
         <input id="recordEnd" class="text-input" type="datetime-local" />
       </div>
       <div class="row">

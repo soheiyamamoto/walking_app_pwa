@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # ローカル確認用の静的サーバー。
-# iCloudフォルダのサンドボックス権限で os.getcwd() が失敗するのを避けるため、
-# 配信ディレクトリを絶対パスで明示し、directory 引数でハンドラに渡す。
+# このファイルのあるディレクトリを配信する（配置場所に依存しない）。
 import functools
 import http.server
+import os
 import socketserver
 
-DIRECTORY = "/Users/yamamotosohei/Library/Mobile Documents/com~apple~CloudDocs/Claude_Code/walking_app_pwa"
+DIRECTORY = os.path.dirname(os.path.abspath(__file__))
 PORT = 8080
 
 Handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=DIRECTORY)

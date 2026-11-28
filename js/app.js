@@ -1,152 +1,219 @@
 // app.js — 起動・タブ切替・オンライン監視・歩行ボタン・初回ヘルプ・SW登録
 (() => {
-  // ---- タブ切替 ----
   const panels = { dashboard: document.getElementById("tab-dashboard"), gourmet: document.getElementById("tab-gourmet") };
   document.querySelectorAll(".tab-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       const tab = btn.dataset.tab;
       document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("is-active", b === btn));
-      Object.entries(panels).forEach(([k, el]) => { if (el) el.hidden = k !== tab; });
+      Object.entries(panels).forEach(([k, el]) => { el.hidden = k !== tab; });
       window.scrollTo(0, 0);
     });
   });
 
-  // ---- 歩行記録ボタン ----
   const toggle = document.getElementById("trackToggle");
   const pauseBtn = document.getElementById("trackPauseToggle");
   const live = document.getElementById("trackLive");
   const distEl = document.getElementById("trackDistance");
   const timeEl = document.getElementById("trackTime");
   const statusEl = document.getElementById("trackStatus");
+  const trackCard = document.getElementById("trackCard");
+  const trackActions = document.getElementById("trackActions");
 
   function fmtTime(s) {
     const m = Math.floor(s / 60), ss = s % 60;
     return `${String(m).padStart(2, "0")}:${String(ss).padStart(2, "0")}`;
   }
 
-  if (toggle) {
-    toggle.addEventListener("click", async () => {
-      if (!Tracker.isActive()) {
-        if (statusEl) statusEl.textContent = "現在地を取得しています…";
-        try {
-          await Tracker.start((m, s) => {
-            if (distEl) distEl.textContent = (m / 1000).toFixed(2) + " km";
-            if (timeEl) timeEl.textContent = fmtTime(s);
-          });
-          if (live) live.hidden = false;
-          if (pauseBtn) pauseBtn.hidden = false;
-          if (statusEl) statusEl.textContent = "記録中です。歩き終えたら「ストップ」を押してください。";
-          toggle.textContent = "ストップ";
-          toggle.classList.add("is-tracking");
-        } catch (e) {
-          if (statusEl) statusEl.textContent = "位置情報を取得できませんでした。許可をご確認ください。";
-        }
-      } else {
-        const walk = await Tracker.stop();
-        toggle.textContent = "スタート";
-        toggle.classList.remove("is-tracking");
-        if (live) live.hidden = true;
-        if (pauseBtn) {
-          pauseBtn.hidden = true;
-          pauseBtn.textContent = "一時停止";
-        }
-        const km = (walk.distanceM / 1000).toFixed(2);
-        if (statusEl) statusEl.textContent = walk.distanceM >= 1 ? `お疲れさまでした！ ${km} km を記録しました。` : "移動が検出されなかったため記録しませんでした。";
-        Dashboard.refresh();
-      }
+  function onLive(m, s) {
+    distEl.textContent = (m / 1000).toFixed(2) + " km";
+    timeEl.textContent = fmtTime(s);
+  }
+
+  function setWalking(on) {
+    document.body.classList.toggle("is-walking", on);
+    if (on) document.body.appendChild(trackActions);
+    else if (trackCard) trackCard.appendChild(trackActions);
+  }
+
+  function confirmAction({ title, message, okText, danger }) {
+    const overlay = document.getElementById("confirmOverlay");
+    const titleEl = document.getElementById("confirmTitle");
+    const msgEl = document.getElementById("confirmMessage");
+    const okBtn = document.getElementById("confirmOk");
+    const cancelBtn = document.getElementById("confirmCancel");
+    titleEl.textContent = title;
+    msgEl.textContent = message;
+    okBtn.textContent = okText;
+    okBtn.classList.toggle("btn-danger", !!danger);
+    okBtn.classList.toggle("btn-primary", !danger);
+    overlay.hidden = false;
+    return new Promise((resolve) => {
+      const done = (val) => {
+        overlay.hidden = true;
+        okBtn.removeEventListener("click", onOk);
+        cancelBtn.removeEventListener("click", onCancel);
+        overlay.removeEventListener("click", onBackdrop);
+        resolve(val);
+      };
+      const onOk = () => done(true);
+      const onCancel = () => done(false);
+      const onBackdrop = (e) => { if (e.target === overlay) done(false); };
+      okBtn.addEventListener("click", onOk);
+      cancelBtn.addEventListener("click", onCancel);
+      overlay.addEventListener("click", onBackdrop);
     });
   }
 
-  if (pauseBtn) {
-    pauseBtn.addEventListener("click", async () => {
-      if (!Tracker.isPaused()) {
-        Tracker.pause();
-        pauseBtn.textContent = "再開";
-        if (statusEl) statusEl.textContent = "一時停止中です。休憩が終わったら「再開」を押してください。";
-      } else {
-        if (statusEl) statusEl.textContent = "現在地を再取得しています…";
-        try {
-          await Tracker.resume();
-          pauseBtn.textContent = "一時停止";
-          if (statusEl) statusEl.textContent = "記録を再開しました。";
-        } catch (e) {
-          if (statusEl) statusEl.textContent = "位置情報を再取得できませんでした。許可をご確認ください。";
-        }
+  function showIdle(walk) {
+    setWalking(false);
+    toggle.textContent = "スタート";
+    toggle.classList.remove("is-tracking");
+    live.hidden = true;
+    pauseBtn.hidden = true;
+    pauseBtn.textContent = "一時停止";
+    pauseBtn.classList.remove("is-resume");
+    if (walk) {
+      const km = (walk.distanceM / 1000).toFixed(2);
+      statusEl.textContent = walk.distanceM >= 1
+        ? `お疲れさまでした！ ${km} km を記録しました。`
+        : "移動が検出されなかったため記録しませんでした。";
+    }
+  }
+
+  function showTracking() {
+    setWalking(true);
+    live.hidden = false;
+    pauseBtn.hidden = false;
+    pauseBtn.textContent = "一時停止";
+    pauseBtn.classList.remove("is-resume");
+    toggle.textContent = "終了する";
+    toggle.classList.add("is-tracking");
+    statusEl.textContent = "記録中。信号や休憩は下の大きな「一時停止」。歩き終わりだけ上の「終了する」。";
+  }
+
+  function showPaused() {
+    setWalking(true);
+    live.hidden = false;
+    pauseBtn.hidden = false;
+    pauseBtn.textContent = "再開する";
+    pauseBtn.classList.add("is-resume");
+    toggle.textContent = "終了する";
+    toggle.classList.add("is-tracking");
+    statusEl.textContent = "一時停止中。下の大きな「再開する」で続きから。終わらせるときだけ上の「終了する」。";
+  }
+
+  async function showDone(walk) {
+    if (!walk || walk.distanceM < 1) return;
+    const overlay = document.getElementById("doneOverlay");
+    const effort = await Dashboard.effortSummary();
+    const km = (walk.distanceM / 1000).toFixed(2);
+    document.getElementById("doneDistance").textContent = `${km} km を記録しました`;
+    document.getElementById("doneStreak").textContent =
+      effort.streaks.current > 0
+        ? `連続 ${effort.streaks.current} 日（最長 ${effort.streaks.longest} 日）`
+        : `連続記録を開始しました（最長 ${effort.streaks.longest} 日）`;
+    document.getElementById("doneMonth").textContent =
+      `今月 ${effort.month.km.toFixed(1)} km ・ ${effort.month.days} 日`;
+    overlay.hidden = false;
+  }
+
+  toggle.addEventListener("click", async () => {
+    if (!Tracker.isActive()) {
+      statusEl.textContent = "現在地を取得しています…";
+      try {
+        await Tracker.start(onLive);
+        showTracking();
+      } catch (e) {
+        statusEl.textContent = "位置情報を取得できませんでした。許可をご確認ください。";
       }
+      return;
+    }
+
+    const ok = await confirmAction({
+      title: "記録を終了しますか？",
+      message: "終了するとこの歩行は保存されて終わります。休憩だけなら「キャンセル」して、大きな「一時停止」を使ってください。",
+      okText: "終了する",
+      danger: true,
+    });
+    if (!ok) return;
+
+    const walk = await Tracker.stop();
+    showIdle(walk);
+    await Dashboard.refresh();
+    await showDone(walk);
+  });
+
+  pauseBtn.addEventListener("click", async () => {
+    if (Tracker.isPaused()) {
+      statusEl.textContent = "現在地を再取得しています…";
+      await Tracker.resume();
+      showTracking();
+      statusEl.textContent = "記録を再開しました。同じ歩行の続きです。";
       Dashboard.refresh();
-    });
-  }
+      return;
+    }
+    if (!Tracker.isActive() || Tracker.isPaused()) return;
 
-  // ---- オンライン/オフライン監視 ----
+    Tracker.pause();
+    showPaused();
+    Dashboard.refresh();
+  });
+
   const bar = document.getElementById("offlineBar");
   function updateOnline() {
-    if (bar) bar.hidden = navigator.onLine;
+    bar.hidden = navigator.onLine;
     if (navigator.onLine) Gourmet.onOnline();
   }
   window.addEventListener("online", updateOnline);
   window.addEventListener("offline", updateOnline);
   updateOnline();
 
-  // ---- 初回ヘルプ ----
   const overlay = document.getElementById("helpOverlay");
-  const helpBtn = document.getElementById("helpBtn");
-  const helpClose = document.getElementById("helpClose");
-  if (helpBtn && overlay) {
-    helpBtn.addEventListener("click", () => { overlay.hidden = false; });
-  }
-  if (helpClose && overlay) {
-    helpClose.addEventListener("click", async () => {
-      overlay.hidden = true;
-      await DB.setSetting("helpSeen", true);
-    });
-  }
-  if (overlay) {
-    DB.getSetting("helpSeen", false).then((seen) => { if (!seen) overlay.hidden = false; });
-  }
+  document.getElementById("helpBtn").addEventListener("click", () => { overlay.hidden = false; });
+  document.getElementById("helpClose").addEventListener("click", async () => {
+    overlay.hidden = true;
+    await DB.setSetting("helpSeen", true);
+  });
+  DB.getSetting("helpSeen", false).then((seen) => { if (!seen) overlay.hidden = false; });
 
-  // ---- 初期化および未完了セッションの復元 ----
+  const doneOverlay = document.getElementById("doneOverlay");
+  document.getElementById("doneClose").addEventListener("click", () => { doneOverlay.hidden = true; });
+  doneOverlay.addEventListener("click", (e) => { if (e.target === doneOverlay) doneOverlay.hidden = true; });
+
   Dashboard.init();
   Gourmet.init();
 
   DB.getActiveSession().then(async (active) => {
     if (!active) return;
-    const restored = await Tracker.restoreSession(active, (m, s) => {
-      if (distEl) distEl.textContent = (m / 1000).toFixed(2) + " km";
-      if (timeEl) timeEl.textContent = fmtTime(s);
-    });
+    const restored = await Tracker.restoreSession(active, onLive);
     if (restored) {
-      if (live) live.hidden = false;
-      if (pauseBtn) pauseBtn.hidden = false;
-      if (distEl) distEl.textContent = ((active.distanceM || 0) / 1000).toFixed(2) + " km";
-      if (Tracker.isPaused()) {
-        if (pauseBtn) pauseBtn.textContent = "再開";
-        if (statusEl) statusEl.textContent = "一時停止中です。休憩が終わったら「再開」を押してください。";
-      } else {
-        if (pauseBtn) pauseBtn.textContent = "一時停止";
-        if (statusEl) statusEl.textContent = "記録中です。歩き終えたら「ストップ」を押してください。";
-      }
-      if (toggle) {
-        toggle.textContent = "ストップ";
-        toggle.classList.add("is-tracking");
-      }
+      if (Tracker.isPaused()) showPaused();
+      else showTracking();
     } else {
       Dashboard.refresh();
     }
   });
 
-  // ---- Service Worker 登録 ----
   if ("serviceWorker" in navigator) {
+    let refreshing = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (!refreshing) {
+        refreshing = true;
+        window.location.reload();
+      }
+    });
+
     window.addEventListener("load", () => {
       navigator.serviceWorker.register("sw.js").then((reg) => {
         const updateBanner = document.getElementById("updateBanner");
         const updateBtn = document.getElementById("updateBtn");
 
         function showUpdateBanner(worker) {
-          if (!updateBanner) return;
-          updateBanner.hidden = false;
-          if (updateBtn) {
+          if (worker) worker.postMessage({ action: "skipWaiting" });
+          if (updateBanner) {
+            updateBanner.hidden = false;
             updateBtn.onclick = () => {
-              worker.postMessage({ action: "skipWaiting" });
+              if (worker) worker.postMessage({ action: "skipWaiting" });
               window.location.reload();
             };
           }

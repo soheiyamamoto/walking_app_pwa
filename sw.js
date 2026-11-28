@@ -1,4 +1,5 @@
-// sw.js — Service Worker（オフライン対応・Network-First優先）
+// sw.js — Service Worker（オフライン起動・省通信）
+// アプリ本体を install 時にキャッシュし、2回目以降はネット無しでも起動できる。
 const CACHE = "walking-app-v9";
 const ASSETS = [
   "./",
@@ -19,6 +20,7 @@ const ASSETS = [
 self.addEventListener("install", (e) => {
   e.waitUntil(
     caches.open(CACHE)
+      // 一部の外部リソースが取れなくても install は成功させる
       .then((c) => Promise.allSettled(ASSETS.map((a) => c.add(a))))
       .then(() => self.skipWaiting())
   );
@@ -43,19 +45,20 @@ self.addEventListener("fetch", (e) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
 
+  // Overpass等のAPI通信はキャッシュせずネットワークへ（常に最新・オンライン時のみ）
   if (url.hostname.includes("overpass")) return;
 
+  // アプリシェルは cache-first、無ければネットワーク取得しつつキャッシュ
   e.respondWith(
-    fetch(req)
-      .then((res) => {
+    caches.match(req).then((hit) => {
+      if (hit) return hit;
+      return fetch(req).then((res) => {
         if (res && res.ok && url.origin === location.origin) {
           const copy = res.clone();
           caches.open(CACHE).then((c) => c.put(req, copy));
         }
         return res;
-      })
-      .catch(() => {
-        return caches.match(req).then((hit) => hit || caches.match("./index.html"));
-      })
+      }).catch(() => caches.match("./index.html"));
+    })
   );
 });

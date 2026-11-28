@@ -12,9 +12,18 @@ const Tracker = (() => {
   let points = [];       // {lat,lng,t,acc}
   let distanceM = 0;
   let timer = null;
+  let persistTick = 0;
+  let lastFixTs = 0;
   let onUpdate = null;   // (distanceM, durationS) => void
 
-  // 2点間の距離(m)。Haversine。
+  // 歩行には 5〜15 秒に1点あれば足りる。高頻度 GPS は電池を大きく食う。
+  const GEO_TRACKING = { enableHighAccuracy: true, maximumAge: 15000, timeout: 25000 };
+  const MIN_FIX_INTERVAL_MS = 8000;
+  const MAX_ACCURACY_M = 80; // 山間部の GPS は 30m 超が普通。厳しすぎると再開後に点が乗らない
+  const MIN_MOVE_M = 5;
+  const UI_TICK_MS = 1000;
+  const PERSIST_EVERY_TICKS = 10; // IndexedDB は 10 秒に1回
+
   function haversine(a, b) {
     const R = 6371000;
     const toRad = (d) => (d * Math.PI) / 180;
@@ -23,6 +32,29 @@ const Tracker = (() => {
     const la1 = toRad(a.lat), la2 = toRad(b.lat);
     const h = Math.sin(dLat / 2) ** 2 + Math.cos(la1) * Math.cos(la2) * Math.sin(dLng / 2) ** 2;
     return 2 * R * Math.asin(Math.sqrt(h));
+  }
+
+  function pausedMs(now) {
+    return pauses.reduce((sum, p) => {
+      const end = p.resumeTs != null ? p.resumeTs : now;
+      return sum + Math.max(0, end - p.pauseTs);
+    }, 0);
+  }
+
+  function durationS(now = Date.now()) {
+    if (!startTs) return 0;
+    return Math.max(0, Math.round((now - startTs - pausedMs(now)) / 1000));
+  }
+
+  function persistSession(extra) {
+    if (!sessionId) return;
+    const patch = {
+      distanceM: Math.round(distanceM),
+      points: points.slice(),
+      pauses: pauses.slice(),
+      ...extra,
+    };
+    DB.updateSession(sessionId, patch);
   }
 
   async function requestWakeLock() {
@@ -37,46 +69,81 @@ const Tracker = (() => {
   function isActive() { return sessionStatus !== "idle"; }
   function isPaused() { return sessionStatus === "paused"; }
 
-  // GPS監視の開始（start()・resume()共通）。初回fixでresolveするPromiseを返す。
+  function onFix(pos) {
+    if (sessionStatus !== "tracking") return;
+    const now = pos.timestamp || Date.now();
+    if (lastFixTs && now - lastFixTs < MIN_FIX_INTERVAL_MS) return;
+    const p = {
+      lat: pos.coords.latitude,
+      lng: pos.coords.longitude,
+      t: now,
+      acc: pos.coords.accuracy,
+    };
+    if (p.acc != null && p.acc > MAX_ACCURACY_M) return;
+    lastFixTs = now;
+
+    if (skipNextFix) {
+      points.push(p);
+      skipNextFix = false;
+      return;
+    }
+    const prev = points[points.length - 1];
+    if (prev) {
+      const d = haversine(prev, p);
+      if (d >= MIN_MOVE_M) {
+        distanceM += d;
+        points.push(p);
+      }
+    } else {
+      points.push(p);
+    }
+  }
+
+  function clearWatch() {
+    if (watchId !== null) {
+      navigator.geolocation.clearWatch(watchId);
+      watchId = null;
+    }
+  }
+
   function beginWatch() {
+    clearWatch();
+    lastFixTs = 0;
+    if (!("geolocation" in navigator)) {
+      return Promise.reject(new Error("この端末では位置情報が使えません"));
+    }
     return new Promise((resolve, reject) => {
-      let started = false;
+      let settled = false;
       watchId = navigator.geolocation.watchPosition(
         (pos) => {
-          const p = {
-            lat: pos.coords.latitude,
-            lng: pos.coords.longitude,
-            t: pos.timestamp,
-            acc: pos.coords.accuracy,
-          };
-          // ノイズ除去: 精度が悪い点は捨てる
-          if (p.acc != null && p.acc > 30) { if (!started) { started = true; resolve(); } return; }
-          if (skipNextFix) {
-            // 再開直後の1点は基準点として置くだけで距離加算しない（GPS再取得の誤差対策）
-            points.push(p);
-            skipNextFix = false;
-          } else {
-            const prev = points[points.length - 1];
-            if (prev) {
-              const d = haversine(prev, p);
-              if (d >= 3) { distanceM += d; points.push(p); } // 3m未満は静止とみなす
-            } else {
-              points.push(p);
-            }
-          }
-          if (!started) { started = true; resolve(); }
+          onFix(pos);
+          if (!settled) { settled = true; resolve(); }
         },
-        (err) => { if (!started) reject(err); },
-        { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 }
+        (err) => {
+          if (!settled) { settled = true; reject(err); }
+        },
+        GEO_TRACKING
       );
     });
   }
 
   function startUpdateTimer() {
+    if (timer) clearInterval(timer);
+    persistTick = 0;
+    if (onUpdate) onUpdate(distanceM, durationS());
     timer = setInterval(() => {
-      if (onUpdate) onUpdate(distanceM, Math.round((Date.now() - startTs) / 1000));
-      DB.updateSession(sessionId, { distanceM: Math.round(distanceM) });
-    }, 1000);
+      if (sessionStatus !== "tracking") return;
+      if (onUpdate) onUpdate(distanceM, durationS());
+      persistTick += 1;
+      if (persistTick >= PERSIST_EVERY_TICKS) {
+        persistTick = 0;
+        persistSession({ status: "active" });
+      }
+    }, UI_TICK_MS);
+  }
+
+  function stopUpdateTimer() {
+    if (timer) { clearInterval(timer); timer = null; }
   }
 
   function start(cb) {
@@ -90,8 +157,9 @@ const Tracker = (() => {
     pauses = [];
     points = [];
     distanceM = 0;
-    // 開始と同時に "active" セッションとして即保存する。日付が変わっても同じ id を
-    // 更新し続けるため、深夜0時をまたいでも記録が消えたように見えなくなる。
+    skipNextFix = false;
+    lastFixTs = 0;
+    persistTick = 0;
     DB.createSession({
       id: sessionId,
       startTs,
@@ -102,6 +170,7 @@ const Tracker = (() => {
       steps: null,
       source: "auto",
       pauses: [],
+      points: [],
       createdAt: startTs,
       updatedAt: startTs,
     });
@@ -112,12 +181,13 @@ const Tracker = (() => {
 
   function pause() {
     if (sessionStatus !== "tracking") return;
-    if (watchId !== null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
-    if (timer) { clearInterval(timer); timer = null; }
+    clearWatch();
+    stopUpdateTimer();
     releaseWakeLock();
     pauses.push({ pauseTs: Date.now(), resumeTs: null });
     sessionStatus = "paused";
-    DB.updateSession(sessionId, { status: "paused", pauses: pauses.slice() });
+    persistSession({ status: "paused" });
+    if (onUpdate) onUpdate(distanceM, durationS());
   }
 
   function resume() {
@@ -126,27 +196,37 @@ const Tracker = (() => {
     if (last) last.resumeTs = Date.now();
     sessionStatus = "tracking";
     skipNextFix = true;
-    DB.updateSession(sessionId, { status: "active", pauses: pauses.slice() });
+    persistSession({ status: "active" });
     requestWakeLock();
     startUpdateTimer();
-    return beginWatch();
+    beginWatch().catch(() => {});
+    return Promise.resolve();
   }
 
   async function stop() {
-    if (watchId !== null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
-    if (timer) { clearInterval(timer); timer = null; }
+    clearWatch();
+    stopUpdateTimer();
     releaseWakeLock();
     const endTs = Date.now();
     if (sessionStatus === "paused") {
       const last = pauses[pauses.length - 1];
       if (last && last.resumeTs == null) last.resumeTs = endTs;
     }
-    const durationS = Math.round((endTs - startTs) / 1000);
-    const walk = { startTs, endTs, distanceM: Math.round(distanceM), durationS, points };
+    const walk = {
+      startTs,
+      endTs,
+      distanceM: Math.round(distanceM),
+      durationS: durationS(endTs),
+      points: points.slice(),
+    };
     if (distanceM >= 1) {
-      await DB.addWalk(walk); // ほぼ動いていない記録は保存しない
+      await DB.addWalk(walk);
       await DB.updateSession(sessionId, {
-        endTs, distanceM: Math.round(distanceM), status: "completed", pauses: pauses.slice(),
+        endTs,
+        distanceM: Math.round(distanceM),
+        status: "completed",
+        pauses: pauses.slice(),
+        points: points.slice(),
       });
     } else {
       await DB.deleteSession(sessionId);
@@ -154,10 +234,13 @@ const Tracker = (() => {
     sessionId = null;
     sessionStatus = "idle";
     pauses = [];
+    points = [];
+    distanceM = 0;
+    startTs = 0;
+    onUpdate = null;
     return walk;
   }
 
-  // アプリ復帰（タブフォーカス等）時に Wake Lock を自動再取得
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible" && sessionStatus === "tracking") {
       requestWakeLock();
@@ -166,7 +249,6 @@ const Tracker = (() => {
 
   async function restoreSession(session, cb) {
     if (!session || (session.status !== "active" && session.status !== "paused")) return false;
-    // 24時間以上更新がない放置セッションは自動完了とする
     const lastUpdate = session.updatedAt || session.startTs;
     if (Date.now() - lastUpdate > 24 * 3600 * 1000) {
       await DB.updateSession(session.id, { status: "completed", endTs: lastUpdate });
@@ -178,8 +260,13 @@ const Tracker = (() => {
     startTs = session.startTs;
     distanceM = session.distanceM || 0;
     pauses = session.pauses || [];
-    sessionStatus = session.status;
-    points = [];
+    points = Array.isArray(session.points) ? session.points.slice() : [];
+    lastFixTs = 0;
+    persistTick = 0;
+    // DB は "active"、内部状態は "tracking"
+    sessionStatus = session.status === "paused" ? "paused" : "tracking";
+
+    if (onUpdate) onUpdate(distanceM, durationS());
 
     if (sessionStatus === "tracking") {
       skipNextFix = true;
